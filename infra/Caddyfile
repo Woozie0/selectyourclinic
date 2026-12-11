@@ -1,0 +1,52 @@
+{
+	http_port 8080
+	https_port 8443
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SYC_CADDY_SITE:https://localhost:8443} {
+	tls {$SYC_CADDY_TLS:internal}
+
+	encode gzip zstd
+
+	# Real-time unbuffered SSE stream
+	@sse path /api/v1/events/stream*
+	handle @sse {
+		reverse_proxy web:3000 {
+			flush_interval -1
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Medical Vault file upload (12 MB max multipart limit)
+	@vault_upload path /api/v1/patients/me/medical-files*
+	handle @vault_upload {
+		request_body {
+			max_size 12MB
+		}
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# Strict JSON API body ceiling (256 KB)
+	@api_other path /api/*
+	handle @api_other {
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# All Web App & same-origin media traffic
+	handle {
+		reverse_proxy web:3000 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+}

@@ -1,0 +1,39 @@
+{
+  "name": "selectyourclinic",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SelectYourClinic — Multi-tenant B2B2C medical matching marketplace",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
+    "db:migrate": "pnpm --filter @syc/api db:migrate",
+    "db:seed": "pnpm --filter @syc/api db:seed",
+    "db:bootstrap-prod": "pnpm --filter @syc/api db:bootstrap-prod",
+    "test:db": "pnpm --filter @syc/api test:db",
+    "test:api": "pnpm --filter @syc/api test:api",
+    "test:phase4": "pnpm --filter @syc/api test:phase4",
+    "test:concierge": "pnpm --filter @syc/api test:concierge",
+    "test:phase6": "pnpm --filter @syc/api test:phase6",
+    "test:prod-hardening": "pnpm --filter @syc/api test:prod-hardening",
+    "media:optimize": "pnpm --filter @syc/api media:optimize"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "postcss": ">=8.5.34"
+    }
+  }
+}

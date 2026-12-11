@@ -1,0 +1,125 @@
+name: selectyourclinic
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: syc-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-selectyourclinic}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-syc_postgres_admin_dev}
+      SYC_MIGRATOR_PASSWORD: ${SYC_MIGRATOR_PASSWORD:-syc_migrator_dev_pw}
+      SYC_APP_PASSWORD: ${SYC_APP_PASSWORD:-syc_app_dev_pw}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - syc_pg_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-selectyourclinic}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: syc-valkey
+    restart: unless-stopped
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD:-syc_valkey_dev_pw}", "--appendonly", "yes"]
+    ports:
+      - "${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - syc_valkey_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a ${VALKEY_PASSWORD:-syc_valkey_dev_pw} ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: syc-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sycminioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-sycminiosecretdev}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - syc_minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  minio-init:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: syc-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-sycminioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-sycminiosecretdev}
+      S3_MEDICAL_BUCKET: ${S3_MEDICAL_BUCKET:-syc-medical-vault}
+      S3_PUBLIC_BUCKET: ${S3_PUBLIC_BUCKET:-syc-public-media}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mc alias set syc http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "syc/$$S3_MEDICAL_BUCKET" &&
+        mc version enable "syc/$$S3_MEDICAL_BUCKET" &&
+        mc anonymous set none "syc/$$S3_MEDICAL_BUCKET" &&
+        mc mb --ignore-existing "syc/$$S3_PUBLIC_BUCKET" &&
+        mc anonymous set download "syc/$$S3_PUBLIC_BUCKET" &&
+        echo "MinIO buckets initialized: private vault (versioned) + public media"
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    container_name: syc-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  clamav:
+    image: clamav/clamav:1.4_base
+    container_name: syc-clamav
+    profiles: ["av"]
+    restart: unless-stopped
+    ports:
+      - "${CLAMAV_PORT:-3310}:3310"
+    volumes:
+      - syc_clamav_data:/var/lib/clamav
+    deploy:
+      resources:
+        limits:
+          memory: 2048M
+
+volumes:
+  syc_pg_data:
+  syc_valkey_data:
+  syc_minio_data:
+  syc_clamav_data:

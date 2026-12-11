@@ -1,0 +1,76 @@
+import type { UserRole } from "@syc/shared-types";
+import { withDbContext, type AppDatabase } from "../../db/client.js";
+import { auditLogs } from "../../db/schema.js";
+
+export type AuditAction =
+  | "AUTH_LOGIN_SUCCESS"
+  | "AUTH_LOGIN_FAILED"
+  | "AUTH_TOKEN_REUSE_DETECTED"
+  | "AUTH_MFA_ENABLED"
+  | "AUTH_MFA_CHALLENGE_FAILED"
+  | "PATIENT_REGISTERED"
+  | "PATIENT_PROFILE_READ"
+  | "PATIENT_PROFILE_UPDATED"
+  | "PATIENT_CRYPTO_SHREDDED"
+  | "CONSENT_GRANTED"
+  | "CONSENT_REVOKED"
+  | "CLINIC_PROFILE_UPDATED"
+  | "CLINIC_TREATMENT_UPDATED"
+  | "CLINIC_KNOWLEDGE_CREATED"
+  | "CLINIC_KNOWLEDGE_DELETED"
+  | "CLINIC_VERIFICATION_UPDATED"
+  | "MATCH_OFFER_SENT"
+  | "B2B_BOOST_PURCHASED"
+  | "STRIPE_WEBHOOK_PROCESSED"
+  | "MEDICAL_FILE_UPLOADED"
+  | "MEDICAL_FILE_REJECTED"
+  | "MEDICAL_FILE_ACCESSED"
+  | "GUIDE_ASSIGNED"
+  | "GUIDE_ASSIGNMENT_STATUS_UPDATED";
+
+export interface AuditEntryInput {
+  actorUserId?: string | null;
+  actorRole?: UserRole | "ANONYMOUS" | null;
+  action: AuditAction;
+  resourceType: string;
+  resourceId?: string | null;
+  clinicId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * Writes an append-only audit record using an existing DB transaction.
+ * Never store plaintext PHI/PII inside `metadata`.
+ */
+export async function writeAuditLog(
+  db: AppDatabase,
+  entry: AuditEntryInput,
+): Promise<void> {
+  await db.insert(auditLogs).values({
+    actorUserId: entry.actorUserId ?? null,
+    actorRole: entry.actorRole ?? null,
+    action: entry.action,
+    resourceType: entry.resourceType,
+    resourceId: entry.resourceId ?? null,
+    clinicId: entry.clinicId ?? null,
+    metadata: entry.metadata ?? {},
+  });
+}
+
+/**
+ * Convenience helper when logging security events outside an actor transaction
+ * (e.g., failed login or refresh token reuse detection).
+ */
+export async function writeSystemAuditLog(
+  entry: AuditEntryInput,
+): Promise<void> {
+  await withDbContext(
+    {
+      userId: entry.actorUserId ?? "00000000-0000-0000-0000-000000000000",
+      role: "PLATFORM_ADMIN",
+    },
+    async (tx) => {
+      await writeAuditLog(tx, entry);
+    },
+  );
+}

@@ -1,0 +1,53 @@
+{
+  "name": "@syc/api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SelectYourClinic core backend API, PostgreSQL RLS schema, crypto, and workers",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/server.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo 'ESLint configured in Phase 4'",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seed.ts",
+    "db:bootstrap-prod": "tsx ../../scripts/bootstrap-prod-db.ts",
+    "test:db": "vitest run --config vitest.config.ts tests/db-rls-crypto.integration.test.ts",
+    "test:api": "vitest run --config vitest.config.ts tests/api-security.integration.test.ts",
+    "test:phase4": "vitest run --config vitest.config.ts tests/phase4-core.integration.test.ts",
+    "test:concierge": "vitest run --config vitest.config.ts tests/concierge.integration.test.ts",
+    "test:phase6": "vitest run --config vitest.config.ts tests/phase6-portals.integration.test.ts",
+    "test:prod-hardening": "vitest run --config vitest.config.ts tests/prod-hardening.integration.test.ts",
+    "media:optimize": "tsx ../../scripts/optimize-media.ts",
+    "test": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^10.0.2",
+    "@fastify/helmet": "^13.0.1",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/swagger": "^9.4.2",
+    "@syc/shared-types": "workspace:*",
+    "dotenv": "^16.4.7",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.2.1",
+    "fastify-type-provider-zod": "^4.0.2",
+    "ioredis": "^5.4.2",
+    "jose": "^5.9.6",
+    "nodemailer": "^10.6.3",
+    "pg": "^8.13.3",
+    "sharp": "^0.35.6",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/nodemailer": "^6.4.17",
+    "@types/pg": "^8.11.11",
+    "drizzle-kit": "^0.30.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.6"
+  }
+}

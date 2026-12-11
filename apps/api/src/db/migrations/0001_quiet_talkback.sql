@@ -1,0 +1,1 @@
+ALTER TABLE "user_sessions" ADD COLUMN "mfa_verified" boolean DEFAULT false NOT NULL;

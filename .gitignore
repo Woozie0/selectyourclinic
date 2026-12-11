@@ -1,0 +1,42 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Raw uncompressed brand archives (optimized assets live in infra/media-dist/)
+SYC-Essentials/
+selectyourclinic1.mp4
+selectyourclinic2.mp4
+
+# Backups & local DB dumps
+infra/backups/
+*.sql.gz
+*.sql.gz.enc
+*.sql.gz.enc.sha256
+
+# OS & Editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Scratch / temporary media & QA artifacts
+tmp/
+.tmp_*/
+quarantine/
+qa-*.png

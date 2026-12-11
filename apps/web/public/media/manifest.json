@@ -1,0 +1,58 @@
+{
+  "generatedAt": "2026-12-03T22:50:52.601Z",
+  "bucket": "syc-public-media",
+  "assets": [
+    {
+      "id": "logo-animation",
+      "sourceFile": "SYC-Essentials/04 Videos/Logo Animation.mp4",
+      "originalBytes": 138996,
+      "outputs": {
+        "mp4": {
+          "file": "logo-animation.mp4",
+          "bytes": 43614,
+          "reductionPct": 68.6
+        },
+        "webm": {
+          "file": "logo-animation.webm",
+          "bytes": 69729,
+          "reductionPct": 49.8
+        },
+        "posterWebp": {
+          "file": "logo-animation.poster.webp",
+          "bytes": 2298
+        }
+      },
+      "publicBucketKeys": [
+        "brand/logo-animation.mp4",
+        "brand/logo-animation.webm",
+        "brand/logo-animation.poster.webp"
+      ]
+    },
+    {
+      "id": "marketing-video",
+      "sourceFile": "SYC-Essentials/04 Videos/Marketing Video.mp4",
+      "originalBytes": 1705692,
+      "outputs": {
+        "mp4": {
+          "file": "marketing-video.mp4",
+          "bytes": 328215,
+          "reductionPct": 80.8
+        },
+        "webm": {
+          "file": "marketing-video.webm",
+          "bytes": 497000,
+          "reductionPct": 70.9
+        },
+        "posterWebp": {
+          "file": "marketing-video.poster.webp",
+          "bytes": 1188
+        }
+      },
+      "publicBucketKeys": [
+        "brand/marketing-video.mp4",
+        "brand/marketing-video.webm",
+        "brand/marketing-video.poster.webp"
+      ]
+    }
+  ]
+}

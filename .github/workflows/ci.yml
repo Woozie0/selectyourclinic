@@ -1,0 +1,134 @@
+name: SelectYourClinic CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure no real .env secrets are tracked
+        run: |
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "ERROR: .env must never be committed to git"
+            exit 1
+          fi
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm audit --prod --audit-level=critical
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: selectyourclinic
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: syc_postgres_admin_dev
+          SYC_MIGRATOR_PASSWORD: syc_migrator_dev_pw
+          SYC_APP_PASSWORD: syc_app_dev_pw
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d selectyourclinic"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="valkey-cli ping | grep -q PONG"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      minio:
+        image: cgr.dev/chainguard/minio:latest
+        env:
+          MINIO_ROOT_USER: sycminioadmin
+          MINIO_ROOT_PASSWORD: sycminiosecretdev
+        command: server /data
+        ports:
+          - 9000:9000
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports:
+          - 1025:1025
+    env:
+      NODE_ENV: test
+      DATABASE_MIGRATOR_URL: postgres://syc_migrator:syc_migrator_dev_pw@127.0.0.1:5432/selectyourclinic
+      DATABASE_URL: postgres://syc_app:syc_app_dev_pw@127.0.0.1:5432/selectyourclinic
+      REDIS_URL: redis://127.0.0.1:6379
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY: sycminioadmin
+      S3_SECRET_KEY: sycminiosecretdev
+      S3_MEDICAL_BUCKET: syc-medical-vault
+      S3_PUBLIC_BUCKET: syc-public-media
+      SYC_MASTER_KEY_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      SYC_BLIND_INDEX_PEPPER_HEX: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+      COOKIE_SECURE: "false"
+      STRIPE_WEBHOOK_SECRET: whsec_syc_local_dev_secret_2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Initialize DB roles (syc_migrator + syc_app) & check MinIO
+        run: |
+          PGHOST=127.0.0.1 \
+          PGPASSWORD=syc_postgres_admin_dev \
+          POSTGRES_USER=postgres \
+          POSTGRES_DB=selectyourclinic \
+          SYC_MIGRATOR_PASSWORD=syc_migrator_dev_pw \
+          SYC_APP_PASSWORD=syc_app_dev_pw \
+            bash infra/postgres/init/01-roles.sh
+          curl -sf http://127.0.0.1:9000/minio/health/live || true
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm test:db
+      - run: pnpm test:api
+      - run: pnpm test:phase4
+      - run: pnpm test:concierge
+      - run: pnpm test:phase6
+      - run: pnpm test:prod-hardening
+
+  build-and-docker:
+    needs: static-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @syc/shared-types build && pnpm --filter @syc/web build
+      - name: Build Production API Docker Image
+        run: docker build -f apps/api/Dockerfile -t syc-api:ci .
+      - name: Build Production Web Docker Image
+        run: docker build -f apps/web/Dockerfile -t syc-web:ci .

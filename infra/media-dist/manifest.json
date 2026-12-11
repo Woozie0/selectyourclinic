@@ -1,0 +1,300 @@
+{
+  "generatedAt": "2026-12-06T10:05:28.926Z",
+  "bucket": "syc-public-media",
+  "assets": [
+    {
+      "id": "logo-animation",
+      "sourceFile": "SYC-Essentials/04 Videos/Logo Animation.mp4",
+      "originalBytes": 138996,
+      "outputs": {
+        "mp4": {
+          "file": "logo-animation.mp4",
+          "bytes": 43614,
+          "reductionPct": 68.6
+        },
+        "webm": {
+          "file": "logo-animation.webm",
+          "bytes": 69729,
+          "reductionPct": 49.8
+        },
+        "posterWebp": {
+          "file": "logo-animation.poster.webp",
+          "bytes": 2298
+        }
+      },
+      "publicBucketKeys": [
+        "brand/logo-animation.mp4",
+        "brand/logo-animation.webm",
+        "brand/logo-animation.poster.webp"
+      ]
+    },
+    {
+      "id": "marketing-video",
+      "sourceFile": "SYC-Essentials/04 Videos/Marketing Video.mp4",
+      "originalBytes": 1705692,
+      "outputs": {
+        "mp4": {
+          "file": "marketing-video.mp4",
+          "bytes": 328215,
+          "reductionPct": 80.8
+        },
+        "webm": {
+          "file": "marketing-video.webm",
+          "bytes": 497000,
+          "reductionPct": 70.9
+        },
+        "posterWebp": {
+          "file": "marketing-video.poster.webp",
+          "bytes": 1188
+        }
+      },
+      "publicBucketKeys": [
+        "brand/marketing-video.mp4",
+        "brand/marketing-video.webm",
+        "brand/marketing-video.poster.webp"
+      ]
+    }
+  ],
+  "clinicLogos": [
+    {
+      "slug": "dentakay",
+      "clinicName": "Dentakay",
+      "source": "clinic logos.jpeg [0,0]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/dentakay.webp",
+        "bytes": 3358
+      },
+      "png": {
+        "file": "clinic-logos/dentakay.png",
+        "bytes": 34823
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentakay.webp",
+        "clinics/logos/dentakay.png"
+      ]
+    },
+    {
+      "slug": "natural-clinic",
+      "clinicName": "Natural Clinic",
+      "source": "clinic logos.jpeg [0,1]",
+      "logoSurfaceTone": "LIGHT",
+      "width": 166,
+      "height": 72,
+      "webp": {
+        "file": "clinic-logos/natural-clinic.webp",
+        "bytes": 2458
+      },
+      "png": {
+        "file": "clinic-logos/natural-clinic.png",
+        "bytes": 18452
+      },
+      "publicBucketKeys": [
+        "clinics/logos/natural-clinic.webp",
+        "clinics/logos/natural-clinic.png"
+      ]
+    },
+    {
+      "slug": "international-plus",
+      "clinicName": "International Plus",
+      "source": "clinic logos.jpeg [0,2]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/international-plus.webp",
+        "bytes": 4942
+      },
+      "png": {
+        "file": "clinic-logos/international-plus.png",
+        "bytes": 19996
+      },
+      "publicBucketKeys": [
+        "clinics/logos/international-plus.webp",
+        "clinics/logos/international-plus.png"
+      ]
+    },
+    {
+      "slug": "dentspa",
+      "clinicName": "DentSpa",
+      "source": "clinic logos.jpeg [0,3]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/dentspa.webp",
+        "bytes": 4560
+      },
+      "png": {
+        "file": "clinic-logos/dentspa.png",
+        "bytes": 40047
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentspa.webp",
+        "clinics/logos/dentspa.png"
+      ]
+    },
+    {
+      "slug": "hospitadent",
+      "clinicName": "Hospitadent Dental Group",
+      "source": "clinic logos.jpeg [0,4]",
+      "logoSurfaceTone": "LIGHT",
+      "width": 174,
+      "height": 48,
+      "webp": {
+        "file": "clinic-logos/hospitadent.webp",
+        "bytes": 2666
+      },
+      "png": {
+        "file": "clinic-logos/hospitadent.png",
+        "bytes": 14991
+      },
+      "publicBucketKeys": [
+        "clinics/logos/hospitadent.webp",
+        "clinics/logos/hospitadent.png"
+      ]
+    },
+    {
+      "slug": "dentistanbul",
+      "clinicName": "DentIstanbul",
+      "source": "clinic logos.jpeg [0,5]",
+      "logoSurfaceTone": "LIGHT",
+      "width": 128,
+      "height": 96,
+      "webp": {
+        "file": "clinic-logos/dentistanbul.webp",
+        "bytes": 2468
+      },
+      "png": {
+        "file": "clinic-logos/dentistanbul.png",
+        "bytes": 20600
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentistanbul.webp",
+        "clinics/logos/dentistanbul.png"
+      ]
+    },
+    {
+      "slug": "dentaneva",
+      "clinicName": "Dentaneva Clinic",
+      "source": "clinic logos.jpeg [0,6]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/dentaneva.webp",
+        "bytes": 4952
+      },
+      "png": {
+        "file": "clinic-logos/dentaneva.png",
+        "bytes": 36574
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentaneva.webp",
+        "clinics/logos/dentaneva.png"
+      ]
+    },
+    {
+      "slug": "dentavita",
+      "clinicName": "Dentavita Clinic",
+      "source": "clinic logos.jpeg [0,7]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/dentavita.webp",
+        "bytes": 3650
+      },
+      "png": {
+        "file": "clinic-logos/dentavita.png",
+        "bytes": 37844
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentavita.webp",
+        "clinics/logos/dentavita.png"
+      ]
+    },
+    {
+      "slug": "dentica-international",
+      "clinicName": "Dentica International",
+      "source": "clinic logos.jpeg [1,3]",
+      "logoSurfaceTone": "LIGHT",
+      "width": 198,
+      "height": 58,
+      "webp": {
+        "file": "clinic-logos/dentica-international.webp",
+        "bytes": 3234
+      },
+      "png": {
+        "file": "clinic-logos/dentica-international.png",
+        "bytes": 15879
+      },
+      "publicBucketKeys": [
+        "clinics/logos/dentica-international.webp",
+        "clinics/logos/dentica-international.png"
+      ]
+    },
+    {
+      "slug": "estetik-international",
+      "clinicName": "Estetik International",
+      "source": "clinic logos.jpeg [1,5]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/estetik-international.webp",
+        "bytes": 4166
+      },
+      "png": {
+        "file": "clinic-logos/estetik-international.png",
+        "bytes": 42841
+      },
+      "publicBucketKeys": [
+        "clinics/logos/estetik-international.webp",
+        "clinics/logos/estetik-international.png"
+      ]
+    },
+    {
+      "slug": "acibadem",
+      "clinicName": "Acibadem Dental",
+      "source": "clinic logos.jpeg [1,6]",
+      "logoSurfaceTone": "LIGHT",
+      "width": 156,
+      "height": 164,
+      "webp": {
+        "file": "clinic-logos/acibadem.webp",
+        "bytes": 4776
+      },
+      "png": {
+        "file": "clinic-logos/acibadem.png",
+        "bytes": 32241
+      },
+      "publicBucketKeys": [
+        "clinics/logos/acibadem.webp",
+        "clinics/logos/acibadem.png"
+      ]
+    },
+    {
+      "slug": "kristal-clinic",
+      "clinicName": "Kristal Clinic",
+      "source": "clinic logos.jpeg [1,7]",
+      "logoSurfaceTone": "DARK",
+      "width": 210,
+      "height": 208,
+      "webp": {
+        "file": "clinic-logos/kristal-clinic.webp",
+        "bytes": 5602
+      },
+      "png": {
+        "file": "clinic-logos/kristal-clinic.png",
+        "bytes": 55722
+      },
+      "publicBucketKeys": [
+        "clinics/logos/kristal-clinic.webp",
+        "clinics/logos/kristal-clinic.png"
+      ]
+    }
+  ]
+}
