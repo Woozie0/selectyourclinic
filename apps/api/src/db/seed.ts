@@ -121,18 +121,30 @@ export async function runSeed() {
           });
       }
 
-      // 2. Patient Guide (Elif)
+      // 2. Active Testing Clinic Consultant (linked to TEST_CONSULTANT_PHONE)
       await tx
         .insert(patientGuides)
         .values({
           id: IDS.guideProfile,
           userId: IDS.guideUser,
-          displayName: "Elif · Patient guide",
-          languages: ["en", "de", "tr"],
-          supportedChannels: ["CALL", "WHATSAPP", "PORTAL_CHAT"],
+          displayName: env.TEST_CONSULTANT_NAME,
+          languages: ["en", "fr", "de", "tr"],
+          supportedChannels: ["IN_APP", "CALL", "WHATSAPP", "PORTAL_CHAT"],
+          phoneE164: env.TEST_CONSULTANT_PHONE,
+          whatsappE164: env.TEST_CONSULTANT_PHONE,
           isAvailable: true,
         })
-        .onConflictDoNothing({ target: patientGuides.id });
+        .onConflictDoUpdate({
+          target: patientGuides.id,
+          set: {
+            displayName: env.TEST_CONSULTANT_NAME,
+            languages: ["en", "fr", "de", "tr"],
+            supportedChannels: ["IN_APP", "CALL", "WHATSAPP", "PORTAL_CHAT"],
+            phoneE164: env.TEST_CONSULTANT_PHONE,
+            whatsappE164: env.TEST_CONSULTANT_PHONE,
+            isAvailable: true,
+          },
+        });
 
       // 3. Verified Partner Clinics (12 real clinics linked to MinIO syc-public-media/clinics/logos/)
       for (const spec of VERIFIED_PARTNER_CLINICS) {

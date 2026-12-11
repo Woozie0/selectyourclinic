@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 const PRIVATE_NO_STORE_PREFIXES = [
   "/matches",
   "/vault",
+  "/camera",
+  "/consultant-chat",
   "/settings",
   "/clinic-portal",
   "/guide-portal",
@@ -52,7 +54,7 @@ function buildContentSecurityPolicy(nonce: string): string {
     `script-src ${scriptSrc.join(" ")}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src ${imgSrc.join(" ")}`,
-    "media-src 'self'",
+    "media-src 'self' blob:",
     "font-src 'self'",
     "connect-src 'self'",
     "frame-ancestors 'none'",
@@ -77,7 +79,7 @@ function applyBaselineSecurityHeaders(
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set(
     "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=(), payment=()",
+    "camera=(self), microphone=(), geolocation=(), payment=()",
   );
   response.headers.set("X-Frame-Options", "DENY");
 

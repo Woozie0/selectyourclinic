@@ -112,6 +112,7 @@ jobs:
       - run: pnpm test:concierge
       - run: pnpm test:phase6
       - run: pnpm test:prod-hardening
+      - run: pnpm test:phase8
 
   build-and-docker:
     needs: static-checks

@@ -25,6 +25,7 @@
     "test:concierge": "pnpm --filter @syc/api test:concierge",
     "test:phase6": "pnpm --filter @syc/api test:phase6",
     "test:prod-hardening": "pnpm --filter @syc/api test:prod-hardening",
+    "test:phase8": "pnpm --filter @syc/api test:phase8",
     "media:optimize": "pnpm --filter @syc/api media:optimize"
   },
   "devDependencies": {

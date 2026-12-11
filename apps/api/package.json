@@ -18,6 +18,7 @@
     "test:concierge": "vitest run --config vitest.config.ts tests/concierge.integration.test.ts",
     "test:phase6": "vitest run --config vitest.config.ts tests/phase6-portals.integration.test.ts",
     "test:prod-hardening": "vitest run --config vitest.config.ts tests/prod-hardening.integration.test.ts",
+    "test:phase8": "vitest run --config vitest.config.ts tests/phase8-camera-consultant.integration.test.ts",
     "media:optimize": "tsx ../../scripts/optimize-media.ts",
     "test": "vitest run --config vitest.config.ts"
   },

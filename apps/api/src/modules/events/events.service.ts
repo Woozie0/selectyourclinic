@@ -6,6 +6,7 @@ export type RealtimeEventType =
   | "MATCH_UPDATED"
   | "OFFER_RECEIVED"
   | "MESSAGE_RECEIVED"
+  | "CONSULTANT_MESSAGE_RECEIVED"
   | "GUIDE_ASSIGNED";
 
 export interface RealtimeEventPayload {

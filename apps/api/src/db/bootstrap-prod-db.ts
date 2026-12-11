@@ -297,8 +297,72 @@ async function seedProductionCatalog(appPool: Pool): Promise<void> {
       ),
     );
 
+    // 8. Active Testing Clinic Consultant (always provisioned with strong password so live chat works)
+    const pepper = process.env.SYC_BLIND_INDEX_PEPPER_HEX;
+    if (pepper && /^[0-9a-fA-F]{64}$/.test(pepper)) {
+      const consultantPhone =
+        process.env.TEST_CONSULTANT_PHONE?.trim() || "+905519954439";
+      const consultantName =
+        process.env.TEST_CONSULTANT_NAME?.trim() ||
+        "SelectYourClinic Dental Consultant";
+      const consultantEmail = (
+        process.env.CONSULTANT_BOOTSTRAP_EMAIL ??
+        "consultant@selectyourclinic.com"
+      )
+        .trim()
+        .toLowerCase();
+      const consultantPassword =
+        process.env.CONSULTANT_BOOTSTRAP_PASSWORD &&
+        process.env.CONSULTANT_BOOTSTRAP_PASSWORD.length >= 16
+          ? process.env.CONSULTANT_BOOTSTRAP_PASSWORD
+          : `SYC-Guide-${randomBytes(12).toString("base64url")}!`;
+
+      const existingConsultant = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, IDS.guideUser))
+        .limit(1);
+
+      if (existingConsultant.length === 0) {
+        const guideHash = await hashPassword(consultantPassword);
+        await tx.insert(users).values({
+          id: IDS.guideUser,
+          role: "PATIENT_GUIDE",
+          emailNormalized: consultantEmail,
+          emailBlindIdx: computeBlindIndex(consultantEmail, pepper),
+          passwordHash: guideHash,
+        });
+        console.log(
+          `[bootstrap-prod-db] Provisioned active consultant user (${consultantEmail}) linked to ${consultantPhone}.`,
+        );
+      }
+
+      await tx
+        .insert(patientGuides)
+        .values({
+          id: IDS.guideProfile,
+          userId: IDS.guideUser,
+          displayName: consultantName,
+          languages: ["en", "fr", "de", "tr"],
+          supportedChannels: ["IN_APP", "CALL", "WHATSAPP", "PORTAL_CHAT"],
+          phoneE164: consultantPhone,
+          whatsappE164: consultantPhone,
+          isAvailable: true,
+        })
+        .onConflictDoUpdate({
+          target: patientGuides.id,
+          set: {
+            displayName: consultantName,
+            languages: ["en", "fr", "de", "tr"],
+            supportedChannels: ["IN_APP", "CALL", "WHATSAPP", "PORTAL_CHAT"],
+            phoneE164: consultantPhone,
+            whatsappE164: consultantPhone,
+            isAvailable: true,
+          },
+        });
+    }
+
     if (process.env.SEED_DEMO_ACCOUNTS === "true") {
-      const pepper = process.env.SYC_BLIND_INDEX_PEPPER_HEX;
       if (!pepper || !/^[0-9a-fA-F]{64}$/.test(pepper)) {
         throw new Error(
           "SYC_BLIND_INDEX_PEPPER_HEX (64 hex chars) is required when SEED_DEMO_ACCOUNTS=true",
@@ -310,52 +374,28 @@ async function seedProductionCatalog(appPool: Pool): Promise<void> {
         process.env.ADMIN_BOOTSTRAP_PASSWORD.length >= 16
           ? process.env.ADMIN_BOOTSTRAP_PASSWORD
           : `SYC-Admin-${randomBytes(12).toString("base64url")}!`;
-      const generatedGuidePassword = `SYC-Guide-${randomBytes(12).toString("base64url")}!`;
 
       const adminEmail = (
         process.env.ADMIN_BOOTSTRAP_EMAIL ?? "admin@selectyourclinic.com"
       )
         .trim()
         .toLowerCase();
-      const guideEmail = "guide@selectyourclinic.com";
 
       const adminHash = await hashPassword(generatedAdminPassword);
-      const guideHash = await hashPassword(generatedGuidePassword);
 
       await tx
         .insert(users)
-        .values([
-          {
-            id: IDS.adminUser,
-            role: "PLATFORM_ADMIN",
-            emailNormalized: adminEmail,
-            emailBlindIdx: computeBlindIndex(adminEmail, pepper),
-            passwordHash: adminHash,
-          },
-          {
-            id: IDS.guideUser,
-            role: "PATIENT_GUIDE",
-            emailNormalized: guideEmail,
-            emailBlindIdx: computeBlindIndex(guideEmail, pepper),
-            passwordHash: guideHash,
-          },
-        ])
+        .values({
+          id: IDS.adminUser,
+          role: "PLATFORM_ADMIN",
+          emailNormalized: adminEmail,
+          emailBlindIdx: computeBlindIndex(adminEmail, pepper),
+          passwordHash: adminHash,
+        })
         .onConflictDoNothing({ target: users.id });
 
-      await tx
-        .insert(patientGuides)
-        .values({
-          id: IDS.guideProfile,
-          userId: IDS.guideUser,
-          displayName: "Elif · Patient Guide",
-          languages: ["en", "fr", "de", "tr"],
-          supportedChannels: ["IN_APP", "CALL", "WHATSAPP"],
-          isAvailable: true,
-        })
-        .onConflictDoNothing({ target: patientGuides.id });
-
       console.log(
-        `[bootstrap-prod-db] Created PLATFORM_ADMIN (${adminEmail}) & PATIENT_GUIDE (${guideEmail}) with strong passwords.`,
+        `[bootstrap-prod-db] Provisioned PLATFORM_ADMIN (${adminEmail}) with strong password.`,
       );
     }
 

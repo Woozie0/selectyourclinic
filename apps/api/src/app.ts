@@ -35,6 +35,10 @@ import { createEventsRoutes } from "./modules/events/events.routes.js";
 import { createGuidesRoutes } from "./modules/guides/guides.routes.js";
 import { createConciergeLlmProvider } from "./modules/concierge/concierge.llm-provider.js";
 import { createConciergeRoutes } from "./modules/concierge/concierge.routes.js";
+import {
+  createGuideConsultantChatRoutes,
+  createPatientConsultantChatRoutes,
+} from "./modules/consultant-chat/consultant-chat.routes.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { createClinicMatchesRoutes } from "./modules/matching/clinic-matches.routes.js";
 import { createPatientMatchingRoutes } from "./modules/matching/matching.routes.js";
@@ -421,6 +425,28 @@ export async function buildApp(
     }),
     {
       prefix: "/api/v1/guide",
+    },
+  );
+
+  await app.register(
+    createGuideConsultantChatRoutes({
+      guards,
+      envelopeCrypto,
+      storage,
+    }),
+    {
+      prefix: "/api/v1/guide",
+    },
+  );
+
+  await app.register(
+    createPatientConsultantChatRoutes({
+      env,
+      guards,
+      envelopeCrypto,
+    }),
+    {
+      prefix: "/api/v1/consultant-chat",
     },
   );
 

@@ -189,18 +189,26 @@ function VaultWorkspace() {
 
   return (
     <div className="mx-auto max-w-[1160px] px-4 md:px-8 py-8 space-y-8">
-      <div className="space-y-2">
-        <Badge tone="encrypted">Private encrypted vault · 60s links</Badge>
-        <h1 className="text-[28px] md:text-[36px] font-semibold text-[#1D3B2F]">
-          <span className="font-editorial-italic text-[#C4693F]">Your</span>{" "}
-          medical vault &amp; consent control
-          <span className="text-[#C4693F]">.</span>
-        </h1>
-        <p className="text-[16px] text-[#3F594E] max-w-2xl">
-          Every uploaded dental photo or panoramic X-ray is re-encoded to strip
-          100% of EXIF/GPS camera metadata. Clinics see nothing unless you
-          explicitly toggle access below.
-        </p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <Badge tone="encrypted">Private encrypted vault · 60s links</Badge>
+          <h1 className="text-[28px] md:text-[36px] font-semibold text-[#1D3B2F]">
+            <span className="font-editorial-italic text-[#C4693F]">Your</span>{" "}
+            medical vault &amp; consent control
+            <span className="text-[#C4693F]">.</span>
+          </h1>
+          <p className="text-[16px] text-[#3F594E] max-w-2xl">
+            Every uploaded dental photo or panoramic X-ray is re-encoded to strip
+            100% of EXIF/GPS camera metadata. Clinics see nothing unless you
+            explicitly toggle access below.
+          </p>
+        </div>
+        <a
+          href="/camera"
+          className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1D3B2F] px-5 py-2.5 text-[14px] font-semibold text-[#F3ECE1] hover:bg-[#152D24] transition"
+        >
+          Open Guided Dental Camera (6 Angles)
+        </a>
       </div>
 
       {/* Upload Dropzone */}

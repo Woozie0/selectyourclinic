@@ -78,6 +78,16 @@ export const scanStatusEnum = pgEnum("scan_status", [
   "QUARANTINED",
 ]);
 
+export const dentalAngleEnum = pgEnum("dental_angle", [
+  "FRONT_SMILE",
+  "FRONT_BITE",
+  "UPPER_ARCH",
+  "LOWER_ARCH",
+  "LEFT_SIDE",
+  "RIGHT_SIDE",
+  "GENERAL",
+]);
+
 export const b2bTierEnum = pgEnum("b2b_tier", [
   "VERIFIED",
   "GROWTH",
@@ -648,6 +658,10 @@ export const medicalFiles = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     scanStatus: scanStatusEnum("scan_status").notNull().default("PENDING"),
+    dentalAngle: dentalAngleEnum("dental_angle").notNull().default("GENERAL"),
+    sharedWithConsultant: boolean("shared_with_consultant")
+      .notNull()
+      .default(false),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -655,9 +669,13 @@ export const medicalFiles = pgTable(
   },
   (table) => [
     index("medical_files_patient_idx").on(table.patientId),
+    index("medical_files_patient_angle_idx").on(
+      table.patientId,
+      table.dentalAngle,
+    ),
     check(
       "medical_files_private_bucket_chk",
-      sql`${table.bucketName} = 'syc-medical-vault'`,
+      sql`${table.bucketName} LIKE 'syc-medical-vault%'`,
     ),
     check("medical_files_size_positive_chk", sql`${table.sizeBytes} > 0`),
     check(
@@ -680,11 +698,48 @@ export const patientGuides = pgTable("patient_guides", {
   displayName: text("display_name").notNull(),
   languages: text("languages").array().notNull(),
   supportedChannels: guideChannelEnum("supported_channels").array().notNull(),
+  phoneE164: text("phone_e164"),
+  whatsappE164: text("whatsapp_e164"),
   isAvailable: boolean("is_available").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
+
+export const consultantMessages = pgTable(
+  "consultant_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    assignmentId: uuid("assignment_id")
+      .notNull()
+      .references(() => guideAssignments.id, { onDelete: "cascade" }),
+    patientId: uuid("patient_id")
+      .notNull()
+      .references(() => patientProfiles.id, { onDelete: "cascade" }),
+    senderUserId: uuid("sender_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    senderRole: userRoleEnum("sender_role").notNull(),
+    bodyCiphertext: text("body_ciphertext").notNull(),
+    bodyIv: text("body_iv").notNull(),
+    bodyAuthTag: text("body_auth_tag").notNull(),
+    keyVersion: integer("key_version").notNull().default(1),
+    attachedMedicalFileId: uuid("attached_medical_file_id").references(
+      () => medicalFiles.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("consultant_messages_assignment_created_idx").on(
+      table.assignmentId,
+      table.createdAt,
+    ),
+    index("consultant_messages_patient_idx").on(table.patientId),
+  ],
+);
 
 export const guideAssignments = pgTable(
   "guide_assignments",

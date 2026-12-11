@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Camera,
   Compass,
   FolderLock,
   HeartHandshake,
@@ -14,10 +15,11 @@ import {
 import { useAuth } from "@/lib/auth-context";
 
 const NAV_ITEMS = [
-  { href: "/discover", label: "Discover", icon: Compass },
+  { href: "/discover", label: "Explore", icon: Compass },
   { href: "/matches", label: "Matches", icon: HeartHandshake },
+  { href: "/camera", label: "Dental Cam", icon: Camera },
+  { href: "/consultant-chat", label: "Consultant", icon: MessageCircleHeart },
   { href: "/vault", label: "Vault", icon: FolderLock },
-  { href: "/guide", label: "Guide", icon: MessageCircleHeart },
 ] as const;
 
 export function AppShell({

@@ -23,7 +23,11 @@ import {
   sanitizeMedicalFileBuffer,
 } from "./image-sanitizer.js";
 
+import { DENTAL_ANGLES, type DentalAngle } from "@syc/shared-types";
+
 const PRESIGNED_GET_TTL_SECONDS = 60;
+
+const DentalAngleSchema = z.enum(DENTAL_ANGLES);
 
 const MedicalFileSummarySchema = z.object({
   id: z.string().uuid(),
@@ -31,6 +35,8 @@ const MedicalFileSummarySchema = z.object({
   sizeBytes: z.number().int(),
   sha256: z.string(),
   scanStatus: z.enum(["PENDING", "CLEAN", "QUARANTINED"]),
+  dentalAngle: DentalAngleSchema,
+  sharedWithConsultant: z.boolean(),
   createdAt: z.string(),
 });
 
@@ -45,7 +51,7 @@ export function createPatientMedicalFilesRoutes(deps: {
       deps.guards.requireRoles(["PATIENT"]),
     ];
 
-    // POST /api/v1/patients/me/medical-files (multipart upload -> sanitize -> MinIO private vault)
+    // POST /api/v1/patients/me/medical-files (multipart upload -> sanitize -> MinIO/S3 private vault)
     app.post(
       "/me/medical-files",
       {
@@ -53,7 +59,14 @@ export function createPatientMedicalFilesRoutes(deps: {
         schema: {
           tags: ["Medical Vault"],
           summary:
-            "Upload, sanitize (strip EXIF / PDF JS check), scan, and store confidential medical file",
+            "Upload, sanitize (strip EXIF / PDF JS check), scan, and store confidential medical file (optional 6-angle dentalAngle)",
+          querystring: z.object({
+            dentalAngle: DentalAngleSchema.optional(),
+            shareWithConsultant: z
+              .enum(["true", "false"])
+              .optional()
+              .transform((v) => v === "true"),
+          }),
           response: { 201: MedicalFileSummarySchema },
         },
       },
@@ -72,6 +85,30 @@ export function createPatientMedicalFilesRoutes(deps: {
             "MISSING_FILE",
           );
         }
+
+        // Resolve optional dentalAngle & shareWithConsultant from querystring or multipart fields
+        const fields = filePart.fields as
+          | Record<string, { value?: string } | Array<{ value?: string }>>
+          | undefined;
+        const fieldAngleRaw =
+          fields?.dentalAngle && !Array.isArray(fields.dentalAngle)
+            ? fields.dentalAngle.value
+            : undefined;
+        const fieldShareRaw =
+          fields?.shareWithConsultant &&
+          !Array.isArray(fields.shareWithConsultant)
+            ? fields.shareWithConsultant.value
+            : undefined;
+
+        const parsedAngle = DentalAngleSchema.safeParse(
+          request.query.dentalAngle ?? fieldAngleRaw ?? "GENERAL",
+        );
+        const dentalAngle: DentalAngle = parsedAngle.success
+          ? parsedAngle.data
+          : "GENERAL";
+        const sharedWithConsultant =
+          request.query.shareWithConsultant === true ||
+          fieldShareRaw === "true";
 
         const rawBuffer = await filePart.toBuffer();
 
@@ -164,6 +201,8 @@ export function createPatientMedicalFilesRoutes(deps: {
                 mimeType: sanitized.mimeType,
                 sizeBytes: sanitized.cleanBuffer.length,
                 scanStatus: "CLEAN",
+                dentalAngle,
+                sharedWithConsultant,
               })
               .returning();
 
@@ -176,6 +215,8 @@ export function createPatientMedicalFilesRoutes(deps: {
               metadata: {
                 mimeType: sanitized.mimeType,
                 sizeBytes: sanitized.cleanBuffer.length,
+                dentalAngle,
+                sharedWithConsultant,
               },
             });
 
@@ -189,8 +230,68 @@ export function createPatientMedicalFilesRoutes(deps: {
           sizeBytes: record.sizeBytes,
           sha256: record.sha256,
           scanStatus: record.scanStatus,
+          dentalAngle: record.dentalAngle,
+          sharedWithConsultant: record.sharedWithConsultant,
           createdAt: record.createdAt.toISOString(),
         });
+      },
+    );
+
+    // PATCH /api/v1/patients/me/medical-files/:fileId/consultant-share
+    app.patch(
+      "/me/medical-files/:fileId/consultant-share",
+      {
+        preHandler: patientOnly,
+        schema: {
+          tags: ["Medical Vault"],
+          summary:
+            "Explicitly share or revoke consultant access to a patient medical file",
+          params: z.object({ fileId: z.string().uuid() }),
+          body: z.object({ shared: z.boolean() }),
+          response: { 200: MedicalFileSummarySchema },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        const updated = await withDbContext(
+          { userId: actor.userId, role: "PATIENT" },
+          async (tx) => {
+            const [row] = await tx
+              .update(medicalFiles)
+              .set({ sharedWithConsultant: request.body.shared })
+              .where(
+                and(
+                  eq(medicalFiles.id, request.params.fileId),
+                  isNull(medicalFiles.deletedAt),
+                ),
+              )
+              .returning();
+            if (!row) {
+              throw new NotFoundError("Medical file not found");
+            }
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PATIENT",
+              action: request.body.shared
+                ? "CONSULTANT_FILE_SHARED"
+                : "CONSULTANT_FILE_UNSHARED",
+              resourceType: "medical_file",
+              resourceId: row.id,
+              metadata: { dentalAngle: row.dentalAngle },
+            });
+            return row;
+          },
+        );
+        return {
+          id: updated.id,
+          mimeType: updated.mimeType,
+          sizeBytes: updated.sizeBytes,
+          sha256: updated.sha256,
+          scanStatus: updated.scanStatus,
+          dentalAngle: updated.dentalAngle,
+          sharedWithConsultant: updated.sharedWithConsultant,
+          createdAt: updated.createdAt.toISOString(),
+        };
       },
     );
 
@@ -224,6 +325,8 @@ export function createPatientMedicalFilesRoutes(deps: {
               sizeBytes: r.sizeBytes,
               sha256: r.sha256,
               scanStatus: r.scanStatus,
+              dentalAngle: r.dentalAngle,
+              sharedWithConsultant: r.sharedWithConsultant,
               createdAt: r.createdAt.toISOString(),
             }));
           },

@@ -41,6 +41,18 @@ export const SCAN_STATUSES = ["PENDING", "CLEAN", "QUARANTINED"] as const;
 
 export type ScanStatus = (typeof SCAN_STATUSES)[number];
 
+export const DENTAL_ANGLES = [
+  "FRONT_SMILE",
+  "FRONT_BITE",
+  "UPPER_ARCH",
+  "LOWER_ARCH",
+  "LEFT_SIDE",
+  "RIGHT_SIDE",
+  "GENERAL",
+] as const;
+
+export type DentalAngle = (typeof DENTAL_ANGLES)[number];
+
 export const B2B_TIERS = ["VERIFIED", "GROWTH", "PRIORITY"] as const;
 
 export type B2BTier = (typeof B2B_TIERS)[number];

@@ -7,6 +7,7 @@ import {
   HeartHandshake,
   MessageCircleHeart,
 } from "lucide-react";
+import { ConsultantDirectChat } from "@/components/ConsultantDirectChat";
 import { MatchEncryptedChat } from "@/components/MatchEncryptedChat";
 import { PortalShell } from "@/components/PortalShell";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
@@ -353,6 +354,8 @@ function GuidePortalWorkspace() {
                     )}
                   </div>
                 </Card>
+
+                <ConsultantDirectChat assignmentId={detail.assignmentId} />
 
                 {activeMatchId && (
                   <Card surface="warm-white" className="p-5 space-y-3">
