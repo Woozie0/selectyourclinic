@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, MessageCircleHeart } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { PhoneCountryInput, isValidE164 } from "@/components/PhoneCountryInput";
 import {
   Button,
   Card,
@@ -81,11 +82,13 @@ export default function OnboardingPage() {
     "en" | "fr" | "de" | "tr"
   >("en");
 
-  // Optional inline quick-account fields when user is not logged in yet at Step 4
+  // Optional inline phone-first quick-account fields when user is not logged in yet at Step 4
   const [quickFirst, setQuickFirst] = useState("");
   const [quickLast, setQuickLast] = useState("");
-  const [quickEmail, setQuickEmail] = useState("");
+  const [quickPhone, setQuickPhone] = useState("");
+  const [quickCountry, setQuickCountry] = useState("FR");
   const [quickPassword, setQuickPassword] = useState("");
+  const [quickError, setQuickError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [guidePromptResult, setGuidePromptResult] = useState<{
@@ -100,16 +103,31 @@ export default function OnboardingPage() {
 
   async function handleComplete(e?: React.FormEvent) {
     e?.preventDefault();
+    setQuickError(null);
+    if (!isAuthenticated) {
+      if (quickFirst.trim().length < 2 || quickLast.trim().length < 2) {
+        setQuickError("Enter your first and last name (at least 2 characters).");
+        return;
+      }
+      if (!isValidE164(quickPhone)) {
+        setQuickError("Enter a valid international phone number.");
+        return;
+      }
+      if (quickPassword.length < 6) {
+        setQuickError("Choose a password of at least 6 characters.");
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       if (!isAuthenticated) {
         await registerPatient({
-          email: quickEmail.trim(),
-          password: quickPassword,
           firstName: quickFirst.trim(),
           lastName: quickLast.trim(),
+          phone: quickPhone,
+          password: quickPassword,
           preferredLocale,
-          countryCode: "DE",
+          countryCode: quickCountry,
         });
       }
 
@@ -392,9 +410,9 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* Step 4: Language + Summary (+ quick free signup if needed) */}
+        {/* Step 4: Language + Summary (+ phone-first quick signup if needed) */}
         {step === 4 && (
-          <form onSubmit={handleComplete} className="space-y-5">
+          <form onSubmit={handleComplete} noValidate className="space-y-5">
             <Card surface="warm-white" className="p-5 space-y-4">
               <div className="space-y-1.5">
                 <label
@@ -414,9 +432,9 @@ export default function OnboardingPage() {
                   className="w-full min-h-[48px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3 text-[16px] text-[#1D3B2F]"
                 >
                   <option value="en">English</option>
-                  <option value="fr">Français</option>
-                  <option value="de">Deutsch</option>
-                  <option value="tr">Türkçe</option>
+                  <option value="fr">French</option>
+                  <option value="de">German</option>
+                  <option value="tr">Turkish</option>
                 </select>
               </div>
 
@@ -438,54 +456,73 @@ export default function OnboardingPage() {
               <Card surface="soft-sage" className="p-5 space-y-4">
                 <div className="space-y-1">
                   <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
-                    Save your answers privately (100% free)
+                    Your selection is ready — create your access in 15 seconds
                   </h2>
                   <p className="text-[14px] text-[#3F594E]">
-                    Create your encrypted account to view personalized matches —
-                    or{" "}
+                    100% free, no email required — or{" "}
                     <Link
                       href="/login?next=/onboarding"
                       className="font-semibold text-[#A4522C] underline"
                     >
                       sign in
                     </Link>
+                    , or{" "}
+                    <Link
+                      href="/discover"
+                      className="font-semibold text-[#1D3B2F] underline"
+                    >
+                      explore freely without an account
+                    </Link>
                     .
                   </p>
                 </div>
 
+                {quickError && (
+                  <p role="alert" className="text-[13px] font-medium text-[#8C2D19]">
+                    {quickError}
+                  </p>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <input
                     type="text"
-                    required
                     placeholder="First name"
                     value={quickFirst}
-                    onChange={(e) => setQuickFirst(e.target.value)}
+                    onChange={(e) => {
+                      setQuickFirst(e.target.value);
+                      setQuickError(null);
+                    }}
                     className="min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
                   />
                   <input
                     type="text"
-                    required
                     placeholder="Last name"
                     value={quickLast}
-                    onChange={(e) => setQuickLast(e.target.value)}
+                    onChange={(e) => {
+                      setQuickLast(e.target.value);
+                      setQuickError(null);
+                    }}
                     className="min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
                   />
                 </div>
-                <input
-                  type="email"
-                  required
-                  placeholder="Email address"
-                  value={quickEmail}
-                  onChange={(e) => setQuickEmail(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
+                <PhoneCountryInput
+                  id="onb-quick-phone"
+                  value={quickPhone}
+                  onChange={(val) => {
+                    setQuickPhone(val);
+                    setQuickError(null);
+                  }}
+                  onCountryChange={setQuickCountry}
+                  defaultCountryCode="GB"
                 />
                 <input
                   type="password"
-                  required
-                  minLength={12}
-                  placeholder="Password (min. 12 characters)"
+                  placeholder="Password (6 characters minimum)"
                   value={quickPassword}
-                  onChange={(e) => setQuickPassword(e.target.value)}
+                  onChange={(e) => {
+                    setQuickPassword(e.target.value);
+                    setQuickError(null);
+                  }}
                   className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
                 />
               </Card>

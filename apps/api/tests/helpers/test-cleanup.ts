@@ -100,9 +100,10 @@ export async function cleanupSyntheticTestFixtures(options?: {
       `
       SELECT id
       FROM users
-      WHERE NOT (email_normalized = ANY($1::text[]))
+      WHERE (email_normalized IS NULL OR NOT (email_normalized = ANY($1::text[])))
         AND (
           id = ANY($2::uuid[])
+          OR email_normalized IS NULL
           OR email_normalized LIKE '%@patient-test.local'
           OR email_normalized LIKE '%@patient.local'
           OR email_normalized LIKE '%@clinic.local'

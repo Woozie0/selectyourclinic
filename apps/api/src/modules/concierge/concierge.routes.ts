@@ -1,8 +1,13 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import {
+  isMatchStatePricingUnlocked,
+  PRICING_UNLOCKED_MATCH_STATES,
+  type MatchState,
+} from "@syc/shared-types";
 import type { AppEnv } from "../../config/env.js";
 import {
   withDbContext,
@@ -116,6 +121,22 @@ async function resolveOptionalPatientUserId(
   }
 }
 
+async function loadPatientUnlockedClinicIds(
+  db: AppDatabase,
+  patientId: string,
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ clinicId: matches.clinicId })
+    .from(matches)
+    .where(
+      and(
+        eq(matches.patientId, patientId),
+        inArray(matches.state, [...PRICING_UNLOCKED_MATCH_STATES]),
+      ),
+    );
+  return new Set(rows.map((r) => r.clinicId));
+}
+
 function mapCriteriaToQualification(criteria: ExtractedCriteria) {
   return {
     step1TreatmentIntent: criteria.treatmentIntent ?? "NOT_SURE_YET",
@@ -203,6 +224,9 @@ async function syncQualificationAndMatches(
         ...card,
         matchId: updated!.id,
         matchState: updated!.state,
+        pricingLocked: !isMatchStatePricingUnlocked(
+          updated!.state as MatchState,
+        ),
       });
     } else {
       const targetState = shouldPromote
@@ -225,6 +249,9 @@ async function syncQualificationAndMatches(
         ...card,
         matchId: inserted!.id,
         matchState: inserted!.state,
+        pricingLocked: !isMatchStatePricingUnlocked(
+          inserted!.state as MatchState,
+        ),
       });
     }
   }
@@ -391,11 +418,17 @@ export function createConciergeRoutes(deps: {
                 previousCriteria,
               });
 
+              const unlockedClinicIds = await loadPatientUnlockedClinicIds(
+                tx,
+                profile.id,
+              );
+
               const { clinics: foundClinics, unknownClinicQuery } =
                 await searchGroundedClinics(tx, {
                   criteria,
                   rawMessage: request.body.message,
                   locale,
+                  unlockedClinicIds,
                 });
 
               const handoffToGuide =
@@ -687,10 +720,16 @@ export function createConciergeRoutes(deps: {
               const nextCriteria = applyRemove(current);
               const locale = request.body.locale ?? "en";
 
+              const unlockedClinicIds = await loadPatientUnlockedClinicIds(
+                tx,
+                profile.id,
+              );
+
               const { clinics: foundClinics } = await searchGroundedClinics(tx, {
                 criteria: nextCriteria,
                 rawMessage: nextCriteria.treatmentQuery ?? "",
                 locale,
+                unlockedClinicIds,
               });
 
               const handoffToGuide =
@@ -873,23 +912,38 @@ export function createConciergeRoutes(deps: {
               thread.extractedPreferences ?? {},
             );
             const locale = profile.preferredLocale === "fr" ? "fr" : "en";
-            const { clinics: foundClinics } = await searchGroundedClinics(tx, {
-              criteria,
-              rawMessage: criteria.treatmentQuery ?? "",
-              locale,
-            });
-
             const existingMatches = await tx
               .select()
               .from(matches)
               .where(eq(matches.patientId, profile.id));
+            const unlockedClinicIds = new Set(
+              existingMatches
+                .filter((m) =>
+                  isMatchStatePricingUnlocked(m.state as MatchState),
+                )
+                .map((m) => m.clinicId),
+            );
+
+            const { clinics: foundClinics } = await searchGroundedClinics(tx, {
+              criteria,
+              rawMessage: criteria.treatmentQuery ?? "",
+              locale,
+              unlockedClinicIds,
+            });
 
             const hydratedClinics = foundClinics.map((c) => {
               const existing = existingMatches.find(
                 (m) => m.clinicId === c.clinicId,
               );
               return existing
-                ? { ...c, matchId: existing.id, matchState: existing.state }
+                ? {
+                    ...c,
+                    matchId: existing.id,
+                    matchState: existing.state,
+                    pricingLocked: !isMatchStatePricingUnlocked(
+                      existing.state as MatchState,
+                    ),
+                  }
                 : c;
             });
 
@@ -904,10 +958,8 @@ export function createConciergeRoutes(deps: {
               criteriaPills: buildCriteriaPills(criteria, locale),
               recommendedClinics: hydratedClinics,
               suggestedFollowUps: [
-                locale === "fr" ? "Comparer ces cliniques" : "Compare these clinics",
-                locale === "fr"
-                  ? "Parler gratuitement à un guide"
-                  : "Talk to a Patient Guide",
+                "Compare these clinics",
+                "Talk to a Patient Guide",
               ],
               handoffToGuide: Boolean(lastReplyTurn?.handoffToGuide),
               turns,
@@ -1013,10 +1065,22 @@ export function createConciergeRoutes(deps: {
               }
             }
 
+            const unlockedClinicIds = await loadPatientUnlockedClinicIds(
+              tx,
+              profile.id,
+            );
+            if (
+              request.body.targetClinicId &&
+              request.body.initialAction === "MATCHED"
+            ) {
+              unlockedClinicIds.add(request.body.targetClinicId);
+            }
+
             const { clinics: foundClinics } = await searchGroundedClinics(tx, {
               criteria,
               rawMessage: criteria.treatmentQuery ?? "",
               locale,
+              unlockedClinicIds,
             });
 
             // If patient clicked Save/Match on a clinic that was outside top 3, also include targetClinicId if verified

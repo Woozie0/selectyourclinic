@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
+import { EmailOptInModal } from "@/components/EmailOptInModal";
 import { ToastProvider } from "@/design-system";
 
 const figtree = localFont({
@@ -40,9 +41,30 @@ const fraunces = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Select Your Clinic — Choice, made clear.",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL || "https://selectyourclinic.com",
+  ),
+  title: "SelectYourClinic — Choice, made clear.",
   description:
-    "Free, transparent international clinic matching. Compare verified clinics, indicative treatment pricing, travel duration, and remote aftercare.",
+    "Explore verified dental clinics freely, match based on your criteria, unlock indicative pricing, and message directly — 100% free for patients.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    title: "SelectYourClinic — Choice, made clear.",
+    description:
+      "Verified dental clinics, transparent comparison, remote aftercare, and encrypted messaging — 100% free for patients.",
+    url: "https://selectyourclinic.com",
+    siteName: "SelectYourClinic",
+    type: "website",
+    locale: "en_US",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SelectYourClinic — Choice, made clear.",
+    description:
+      "Explore verified dental clinics freely and unlock pricing as soon as you match.",
+  },
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },
@@ -77,7 +99,10 @@ export default async function RootLayout({
     >
       <body className="min-h-dvh bg-[#F3ECE1] text-[#1D3B2F] antialiased">
         <AuthProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            {children}
+            <EmailOptInModal />
+          </ToastProvider>
         </AuthProvider>
       </body>
     </html>

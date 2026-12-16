@@ -66,11 +66,13 @@ export const ConciergeClinicCardSchema = z.object({
   accreditations: z.array(z.string()),
   highlights: z.array(z.string()),
   fitReasons: z.array(z.object({ code: z.string(), label: z.string() })),
+  pricingLocked: z.boolean(),
   indicativeRange: z
     .object({
       treatmentName: z.string(),
-      priceMinEur: z.number().int(),
-      priceMaxEur: z.number().int(),
+      pricingLocked: z.boolean(),
+      priceMinEur: z.number().int().optional(),
+      priceMaxEur: z.number().int().optional(),
       stayDaysMin: z.number().int(),
       stayDaysMax: z.number().int(),
       visitsCount: z.number().int(),

@@ -17,23 +17,25 @@ import {
   setInMemoryAccessToken,
 } from "./api-client";
 
-interface RegisterPatientInput {
-  email: string;
-  password: string;
+export interface RegisterPatientInput {
   firstName: string;
   lastName: string;
-  phone?: string;
-  preferredLocale: "en" | "fr" | "de" | "tr";
-  countryCode: string;
+  phone: string;
+  password: string;
+  email?: string | null;
+  preferredLocale?: "en" | "fr" | "de" | "tr";
+  countryCode?: string;
 }
 
 interface AuthContextValue {
   user: AuthUserSummary | null;
   isHydrating: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<AuthUserSummary>;
+  login: (identifier: string, password: string) => Promise<AuthUserSummary>;
   registerPatient: (input: RegisterPatientInput) => Promise<AuthUserSummary>;
   applyMfaElevation: (accessToken: string) => Promise<AuthUserSummary>;
+  updateUserSummary: (patch: Partial<AuthUserSummary>) => void;
+  refreshUser: () => Promise<AuthUserSummary | null>;
   logout: () => Promise<void>;
   clearLocalSession: () => void;
   getAccessToken: () => string | null;
@@ -85,12 +87,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string) => {
     const res = await apiRequest<AuthResponse>("/api/v1/auth/login", {
       method: "POST",
       auth: false,
       retryOnUnauthorized: false,
-      body: { email, password },
+      body: { identifier: identifier.trim(), password },
     });
     setInMemoryAccessToken(res.accessToken);
     setSessionHintCookie(true);
@@ -99,19 +101,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const registerPatient = useCallback(async (input: RegisterPatientInput) => {
+    const payload: Record<string, unknown> = {
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
+      phone: input.phone.trim(),
+      password: input.password,
+      preferredLocale: input.preferredLocale ?? "fr",
+      countryCode: input.countryCode ?? "FR",
+    };
+    if (input.email && input.email.trim()) {
+      payload.email = input.email.trim();
+    }
     const res = await apiRequest<AuthResponse>(
       "/api/v1/auth/register-patient",
       {
         method: "POST",
         auth: false,
         retryOnUnauthorized: false,
-        body: input,
+        body: payload,
       },
     );
     setInMemoryAccessToken(res.accessToken);
     setSessionHintCookie(true);
     setUser(res.user);
     return res.user;
+  }, []);
+
+  const updateUserSummary = useCallback((patch: Partial<AuthUserSummary>) => {
+    setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const updatedUser = await apiRequest<AuthUserSummary>("/api/v1/auth/me");
+      setUser(updatedUser);
+      return updatedUser;
+    } catch {
+      return null;
+    }
   }, []);
 
   const applyMfaElevation = useCallback(async (accessToken: string) => {
@@ -152,6 +179,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       registerPatient,
       applyMfaElevation,
+      updateUserSummary,
+      refreshUser,
       logout,
       clearLocalSession,
       getAccessToken: getInMemoryAccessToken,
@@ -162,6 +191,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       registerPatient,
       applyMfaElevation,
+      updateUserSummary,
+      refreshUser,
       logout,
       clearLocalSession,
     ],

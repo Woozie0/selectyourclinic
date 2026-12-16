@@ -26,6 +26,7 @@
     "test:phase6": "pnpm --filter @syc/api test:phase6",
     "test:prod-hardening": "pnpm --filter @syc/api test:prod-hardening",
     "test:phase8": "pnpm --filter @syc/api test:phase8",
+    "test:phase9-backend": "pnpm --filter @syc/api test:phase9-backend",
     "media:optimize": "pnpm --filter @syc/api media:optimize"
   },
   "devDependencies": {

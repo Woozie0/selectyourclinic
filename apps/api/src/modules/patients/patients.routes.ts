@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv } from "../../config/env.js";
 import { withDbContext } from "../../db/client.js";
@@ -15,12 +15,14 @@ import {
 } from "../../db/schema.js";
 import { publishRealtimeEvent } from "../events/events.service.js";
 import { getValkey } from "../../infra/valkey.js";
+import { normalizePhoneE164 } from "../../security/auth/phone.js";
 import {
   computeBlindIndex,
   PatientDataShreddedError,
   type PatientEnvelopeCrypto,
 } from "../../security/crypto/index.js";
 import {
+  BadRequestError,
   ConflictError,
   NotFoundError,
 } from "../../security/errors.js";
@@ -38,12 +40,21 @@ const ProfileResponseSchema = z.object({
   firstName: z.string(),
   lastName: z.string(),
   phone: z.string().nullable(),
+  email: z.string().nullable(),
+  emailNotificationsOptIn: z.boolean(),
+  shouldPromptForEmail: z.boolean(),
   medicalNotes: z.string().nullable(),
   dentalHistory: z.string().nullable(),
   allergies: z.string().nullable(),
   preferredLocale: z.string(),
   countryCode: z.string(),
   updatedAt: z.string(),
+});
+
+const PatientEmailPreferenceResponseSchema = z.object({
+  email: z.string().nullable(),
+  emailNotificationsOptIn: z.boolean(),
+  shouldPromptForEmail: z.boolean(),
 });
 
 const QualificationResponseSchema = z.object({
@@ -127,6 +138,14 @@ export function createPatientsRoutes(
               throw err;
             }
 
+            const [user] = await tx
+              .select({ emailNormalized: users.emailNormalized })
+              .from(users)
+              .where(eq(users.id, actor.userId))
+              .limit(1);
+
+            const email = user?.emailNormalized ?? null;
+
             await writeAuditLog(tx, {
               actorUserId: actor.userId,
               actorRole: "PATIENT",
@@ -138,6 +157,10 @@ export function createPatientsRoutes(
             return {
               id: profile.id,
               ...phi,
+              email,
+              emailNotificationsOptIn: profile.emailNotificationsOptIn,
+              shouldPromptForEmail:
+                email === null && profile.emailPromptDismissedAt === null,
               preferredLocale: profile.preferredLocale,
               countryCode: profile.countryCode,
               updatedAt: profile.updatedAt.toISOString(),
@@ -185,6 +208,70 @@ export function createPatientsRoutes(
               throw new NotFoundError("Patient profile not found");
             }
 
+            const [user] = await tx
+              .select({
+                emailNormalized: users.emailNormalized,
+                emailBlindIdx: users.emailBlindIdx,
+              })
+              .from(users)
+              .where(eq(users.id, actor.userId))
+              .limit(1);
+
+            let normalizedPhone: string | null = null;
+            if (request.body.phone !== undefined && request.body.phone !== null) {
+              normalizedPhone = normalizePhoneE164(request.body.phone);
+              if (!normalizedPhone) {
+                throw new BadRequestError(
+                  "A valid international E.164 phone number is required (e.g. +33612345678)",
+                  "INVALID_PHONE_FORMAT",
+                );
+              }
+            } else if (request.body.phone === undefined) {
+              try {
+                const currentPhi = await deps.envelopeCrypto.decryptPhi(
+                  tx,
+                  profile.id,
+                  profile,
+                );
+                normalizedPhone = currentPhi.phone;
+              } catch {
+                normalizedPhone = null;
+              }
+            }
+
+            if (normalizedPhone === null && !user?.emailBlindIdx) {
+              throw new BadRequestError(
+                "A phone number is required when no email address is set",
+                "IDENTITY_REQUIRED",
+              );
+            }
+
+            const nextPhoneBlindIdx = normalizedPhone
+              ? computeBlindIndex(
+                  normalizedPhone,
+                  deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
+                )
+              : null;
+
+            if (nextPhoneBlindIdx) {
+              const [conflict] = await tx
+                .select({ id: users.id })
+                .from(users)
+                .where(
+                  and(
+                    eq(users.phoneBlindIdx, nextPhoneBlindIdx),
+                    ne(users.id, actor.userId),
+                  ),
+                )
+                .limit(1);
+              if (conflict) {
+                throw new ConflictError(
+                  "An account with this phone number already exists",
+                  "PHONE_ALREADY_REGISTERED",
+                );
+              }
+            }
+
             const dek = await deps.envelopeCrypto.loadPatientDek(tx, profile.id);
             let encrypted;
             try {
@@ -194,7 +281,7 @@ export function createPatientsRoutes(
                 {
                   firstName: request.body.firstName.trim(),
                   lastName: request.body.lastName.trim(),
-                  phone: request.body.phone ?? null,
+                  phone: normalizedPhone,
                   medicalNotes: request.body.medicalNotes ?? null,
                   dentalHistory: request.body.dentalHistory ?? null,
                   allergies: request.body.allergies ?? null,
@@ -204,16 +291,19 @@ export function createPatientsRoutes(
               dek.fill(0);
             }
 
+            await tx
+              .update(users)
+              .set({
+                phoneBlindIdx: nextPhoneBlindIdx,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.id, actor.userId));
+
             const [updated] = await tx
               .update(patientProfiles)
               .set({
                 ...encrypted,
-                phoneBlindIdx: request.body.phone
-                  ? computeBlindIndex(
-                      request.body.phone,
-                      deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
-                    )
-                  : null,
+                phoneBlindIdx: nextPhoneBlindIdx,
                 preferredLocale:
                   request.body.preferredLocale ?? profile.preferredLocale,
                 countryCode: request.body.countryCode ?? profile.countryCode,
@@ -230,17 +320,178 @@ export function createPatientsRoutes(
               resourceId: profile.id,
             });
 
+            const email = user?.emailNormalized ?? null;
+
             return {
               id: updated!.id,
               firstName: request.body.firstName.trim(),
               lastName: request.body.lastName.trim(),
-              phone: request.body.phone ?? null,
+              phone: normalizedPhone,
+              email,
+              emailNotificationsOptIn: updated!.emailNotificationsOptIn,
+              shouldPromptForEmail:
+                email === null && updated!.emailPromptDismissedAt === null,
               medicalNotes: request.body.medicalNotes ?? null,
               dentalHistory: request.body.dentalHistory ?? null,
               allergies: request.body.allergies ?? null,
               preferredLocale: updated!.preferredLocale,
               countryCode: updated!.countryCode,
               updatedAt: updated!.updatedAt.toISOString(),
+            };
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // PATCH /api/v1/patients/me/email (Post-Signup Email & Opt-In Management)
+    // -------------------------------------------------------------------------
+    app.patch(
+      "/me/email",
+      {
+        preHandler: patientOnly,
+        schema: {
+          tags: ["Patients"],
+          summary:
+            "Add/update optional patient email address, toggle email notifications opt-in, or dismiss post-signup prompt",
+          body: z
+            .object({
+              email: z.preprocess(
+                (val) =>
+                  typeof val === "string" && val.trim() === "" ? null : val,
+                z.string().trim().email().max(254).nullable().optional(),
+              ),
+              emailNotificationsOptIn: z.boolean().optional(),
+              dismissed: z.boolean().optional(),
+            })
+            .refine(
+              (body) =>
+                body.email !== undefined ||
+                body.emailNotificationsOptIn !== undefined ||
+                body.dismissed !== undefined,
+              {
+                message:
+                  "At least one of email, emailNotificationsOptIn, or dismissed must be provided",
+              },
+            ),
+          response: { 200: PatientEmailPreferenceResponseSchema },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PATIENT" },
+          async (tx) => {
+            const [user] = await tx
+              .select()
+              .from(users)
+              .where(eq(users.id, actor.userId))
+              .limit(1);
+
+            const [profile] = await tx
+              .select()
+              .from(patientProfiles)
+              .where(eq(patientProfiles.userId, actor.userId))
+              .limit(1);
+
+            if (!user || !profile || profile.deletedAt !== null) {
+              throw new NotFoundError("Patient profile not found");
+            }
+
+            let nextEmail = user.emailNormalized;
+            if (request.body.email !== undefined) {
+              if (request.body.email === null) {
+                if (!user.phoneBlindIdx) {
+                  throw new BadRequestError(
+                    "Cannot remove email when no phone number is registered",
+                    "IDENTITY_REQUIRED",
+                  );
+                }
+                nextEmail = null;
+                await tx
+                  .update(users)
+                  .set({
+                    emailNormalized: null,
+                    emailBlindIdx: null,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(users.id, actor.userId));
+              } else {
+                const emailNormalized = request.body.email.trim().toLowerCase();
+                const emailBlindIdx = computeBlindIndex(
+                  emailNormalized,
+                  deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
+                );
+                const [conflict] = await tx
+                  .select({ id: users.id })
+                  .from(users)
+                  .where(
+                    and(
+                      eq(users.emailBlindIdx, emailBlindIdx),
+                      ne(users.id, actor.userId),
+                    ),
+                  )
+                  .limit(1);
+
+                if (conflict) {
+                  throw new ConflictError(
+                    "An account with this email already exists",
+                    "EMAIL_ALREADY_REGISTERED",
+                  );
+                }
+
+                nextEmail = emailNormalized;
+                await tx
+                  .update(users)
+                  .set({
+                    emailNormalized,
+                    emailBlindIdx,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(users.id, actor.userId));
+              }
+            }
+
+            const nextOptIn =
+              nextEmail === null
+                ? false
+                : (request.body.emailNotificationsOptIn ??
+                  profile.emailNotificationsOptIn);
+
+            const nextDismissedAt =
+              request.body.dismissed === true
+                ? new Date()
+                : request.body.dismissed === false
+                  ? null
+                  : profile.emailPromptDismissedAt;
+
+            await tx
+              .update(patientProfiles)
+              .set({
+                emailNotificationsOptIn: nextOptIn,
+                emailPromptDismissedAt: nextDismissedAt,
+                updatedAt: new Date(),
+              })
+              .where(eq(patientProfiles.id, profile.id));
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PATIENT",
+              action: "PATIENT_EMAIL_UPDATED",
+              resourceType: "patient_profile",
+              resourceId: profile.id,
+              metadata: {
+                hasEmail: nextEmail !== null,
+                emailNotificationsOptIn: nextOptIn,
+                dismissed: Boolean(request.body.dismissed),
+              },
+            });
+
+            return {
+              email: nextEmail,
+              emailNotificationsOptIn: nextOptIn,
+              shouldPromptForEmail:
+                nextEmail === null && nextDismissedAt === null,
             };
           },
         );
@@ -641,6 +892,7 @@ export function createPatientsRoutes(
                   `erased-${actor.userId}`,
                   deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
                 ),
+                phoneBlindIdx: null,
                 updatedAt: new Date(),
               })
               .where(eq(users.id, actor.userId));

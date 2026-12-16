@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isMatchStatePricingUnlocked, type MatchState } from "@syc/shared-types";
 import { withDbContext } from "../../db/client.js";
 import {
   clinicAccreditations,
@@ -26,6 +27,17 @@ const FitReasonSchema = z.object({
   label: z.string(),
 });
 
+const ClinicOfferSummarySchema = z.object({
+  id: z.string().uuid(),
+  confirmedPriceEur: z.number().int(),
+  stayDays: z.number().int(),
+  visitsCount: z.number().int(),
+  inclusions: z.array(z.string()),
+  aftercareProtocol: z.string(),
+  clinicMessage: z.string(),
+  createdAt: z.string(),
+});
+
 const MatchCardSchema = z.object({
   id: z.string().uuid(),
   clinicId: z.string().uuid(),
@@ -48,10 +60,12 @@ const MatchCardSchema = z.object({
     "CONSULTATION_BOOKED",
     "ARCHIVED",
   ]),
+  pricingLocked: z.boolean(),
   indicativeRange: z
     .object({
-      priceMinEur: z.number().int(),
-      priceMaxEur: z.number().int(),
+      pricingLocked: z.boolean(),
+      priceMinEur: z.number().int().optional(),
+      priceMaxEur: z.number().int().optional(),
       stayDaysMin: z.number().int(),
       stayDaysMax: z.number().int(),
       visitsCount: z.number().int(),
@@ -60,6 +74,56 @@ const MatchCardSchema = z.object({
     })
     .nullable(),
 });
+
+const PRICE_TOKEN_RE = /€\s*\d|\d[\d.,\s]*€|\bEUR\s*\d|\d\s*EUR\b/i;
+
+function sanitizeFitReasonsForLock(
+  reasons: Array<{ code: string; label: string }>,
+  pricingLocked: boolean,
+): Array<{ code: string; label: string }> {
+  if (!pricingLocked) return reasons;
+  return reasons.map((r) =>
+    PRICE_TOKEN_RE.test(r.label)
+      ? { code: r.code, label: "Aligned with your target budget range" }
+      : r,
+  );
+}
+
+function serializeIndicativeRange(
+  offering: {
+    priceMinEur: number;
+    priceMaxEur: number;
+    stayDaysMin: number;
+    stayDaysMax: number;
+    visitsCount: number;
+    remoteAftercareIncluded: boolean;
+    priceConfirmedByClinicDisclaimer: string;
+  } | null,
+  pricingLocked: boolean,
+) {
+  if (!offering) return null;
+  if (pricingLocked) {
+    return {
+      pricingLocked: true,
+      stayDaysMin: offering.stayDaysMin,
+      stayDaysMax: offering.stayDaysMax,
+      visitsCount: offering.visitsCount,
+      remoteAftercareIncluded: offering.remoteAftercareIncluded,
+      priceConfirmedByClinicDisclaimer:
+        offering.priceConfirmedByClinicDisclaimer,
+    };
+  }
+  return {
+    pricingLocked: false,
+    priceMinEur: offering.priceMinEur,
+    priceMaxEur: offering.priceMaxEur,
+    stayDaysMin: offering.stayDaysMin,
+    stayDaysMax: offering.stayDaysMax,
+    visitsCount: offering.visitsCount,
+    remoteAftercareIncluded: offering.remoteAftercareIncluded,
+    priceConfirmedByClinicDisclaimer: offering.priceConfirmedByClinicDisclaimer,
+  };
+}
 
 export function createPatientMatchingRoutes(
   guards: ReturnType<typeof createAuthGuards>,
@@ -84,18 +148,7 @@ export function createPatientMatchingRoutes(
                 MatchCardSchema.extend({
                   aftercarePolicy: z.string(),
                   languagesSpoken: z.array(z.string()),
-                  offers: z.array(
-                    z.object({
-                      id: z.string().uuid(),
-                      confirmedPriceEur: z.number().int(),
-                      stayDays: z.number().int(),
-                      visitsCount: z.number().int(),
-                      inclusions: z.array(z.string()),
-                      aftercareProtocol: z.string(),
-                      clinicMessage: z.string(),
-                      createdAt: z.string(),
-                    }),
-                  ),
+                  offers: z.array(ClinicOfferSummarySchema),
                 }),
               ),
             }),
@@ -139,18 +192,23 @@ export function createPatientMatchingRoutes(
               const c = clinicRows.find((row) => row.id === m.clinicId)!;
               const off =
                 offeringRows.find((row) => row.clinicId === m.clinicId) ?? null;
-              const matchOffers = offerRows
-                .filter((o) => o.matchId === m.id)
-                .map((o) => ({
-                  id: o.id,
-                  confirmedPriceEur: o.confirmedPriceEur,
-                  stayDays: o.stayDays,
-                  visitsCount: o.visitsCount,
-                  inclusions: o.inclusions,
-                  aftercareProtocol: o.aftercareProtocol,
-                  clinicMessage: o.clinicMessage,
-                  createdAt: o.createdAt.toISOString(),
-                }));
+              const pricingLocked = !isMatchStatePricingUnlocked(
+                m.state as MatchState,
+              );
+              const matchOffers = pricingLocked
+                ? []
+                : offerRows
+                    .filter((o) => o.matchId === m.id)
+                    .map((o) => ({
+                      id: o.id,
+                      confirmedPriceEur: o.confirmedPriceEur,
+                      stayDays: o.stayDays,
+                      visitsCount: o.visitsCount,
+                      inclusions: o.inclusions,
+                      aftercareProtocol: o.aftercareProtocol,
+                      clinicMessage: o.clinicMessage,
+                      createdAt: o.createdAt.toISOString(),
+                    }));
 
               return {
                 id: m.id,
@@ -166,20 +224,13 @@ export function createPatientMatchingRoutes(
                 suitabilityScore: m.suitabilityScore,
                 visibilityBoostApplied: m.visibilityBoostApplied,
                 isFeaturedPartner: m.visibilityBoostApplied,
-                fitReasons: m.fitReasons,
+                fitReasons: sanitizeFitReasonsForLock(
+                  m.fitReasons,
+                  pricingLocked,
+                ),
                 state: m.state,
-                indicativeRange: off
-                  ? {
-                      priceMinEur: off.priceMinEur,
-                      priceMaxEur: off.priceMaxEur,
-                      stayDaysMin: off.stayDaysMin,
-                      stayDaysMax: off.stayDaysMax,
-                      visitsCount: off.visitsCount,
-                      remoteAftercareIncluded: off.remoteAftercareIncluded,
-                      priceConfirmedByClinicDisclaimer:
-                        off.priceConfirmedByClinicDisclaimer,
-                    }
-                  : null,
+                pricingLocked,
+                indicativeRange: serializeIndicativeRange(off, pricingLocked),
                 offers: matchOffers,
               };
             });
@@ -357,50 +408,40 @@ export function createPatientMatchingRoutes(
 
             const persistedCards = [];
             for (const item of scored) {
-              const [existing] = await tx
-                .select()
-                .from(matches)
-                .where(
-                  and(
-                    eq(matches.patientId, profile.id),
-                    eq(matches.clinicId, item.clinic.id),
-                    eq(matches.qualificationId, qual.id),
-                  ),
-                )
-                .limit(1);
-
-              let matchRow;
-              if (existing) {
-                const [updated] = await tx
-                  .update(matches)
-                  .set({
+              const [upserted] = await tx
+                .insert(matches)
+                .values({
+                  patientId: profile.id,
+                  clinicId: item.clinic.id,
+                  qualificationId: qual.id,
+                  suitabilityScore: item.computed.suitabilityScore,
+                  visibilityBoostApplied:
+                    item.computed.visibilityBoostApplied,
+                  boostId: item.computed.boostId,
+                  fitReasons: item.computed.fitReasons,
+                  state: "DISCOVERED",
+                })
+                .onConflictDoUpdate({
+                  target: [
+                    matches.patientId,
+                    matches.clinicId,
+                    matches.qualificationId,
+                  ],
+                  set: {
                     suitabilityScore: item.computed.suitabilityScore,
                     visibilityBoostApplied:
                       item.computed.visibilityBoostApplied,
                     boostId: item.computed.boostId,
                     fitReasons: item.computed.fitReasons,
                     updatedAt: new Date(),
-                  })
-                  .where(eq(matches.id, existing.id))
-                  .returning();
-                matchRow = updated!;
-              } else {
-                const [inserted] = await tx
-                  .insert(matches)
-                  .values({
-                    patientId: profile.id,
-                    clinicId: item.clinic.id,
-                    qualificationId: qual.id,
-                    suitabilityScore: item.computed.suitabilityScore,
-                    visibilityBoostApplied:
-                      item.computed.visibilityBoostApplied,
-                    boostId: item.computed.boostId,
-                    fitReasons: item.computed.fitReasons,
-                    state: "DISCOVERED",
-                  })
-                  .returning();
-                matchRow = inserted!;
-              }
+                  },
+                })
+                .returning();
+              const matchRow = upserted!;
+
+              const pricingLocked = !isMatchStatePricingUnlocked(
+                matchRow.state as MatchState,
+              );
 
               persistedCards.push({
                 id: matchRow.id,
@@ -414,21 +455,16 @@ export function createPatientMatchingRoutes(
                 suitabilityScore: matchRow.suitabilityScore,
                 visibilityBoostApplied: matchRow.visibilityBoostApplied,
                 isFeaturedPartner: matchRow.visibilityBoostApplied,
-                fitReasons: matchRow.fitReasons,
+                fitReasons: sanitizeFitReasonsForLock(
+                  matchRow.fitReasons,
+                  pricingLocked,
+                ),
                 state: matchRow.state,
-                indicativeRange: item.primaryOffering
-                  ? {
-                      priceMinEur: item.primaryOffering.priceMinEur,
-                      priceMaxEur: item.primaryOffering.priceMaxEur,
-                      stayDaysMin: item.primaryOffering.stayDaysMin,
-                      stayDaysMax: item.primaryOffering.stayDaysMax,
-                      visitsCount: item.primaryOffering.visitsCount,
-                      remoteAftercareIncluded:
-                        item.primaryOffering.remoteAftercareIncluded,
-                      priceConfirmedByClinicDisclaimer:
-                        item.primaryOffering.priceConfirmedByClinicDisclaimer,
-                    }
-                  : null,
+                pricingLocked,
+                indicativeRange: serializeIndicativeRange(
+                  item.primaryOffering,
+                  pricingLocked,
+                ),
               });
             }
 
@@ -542,6 +578,7 @@ export function createPatientMatchingRoutes(
                 MatchCardSchema.extend({
                   aftercarePolicy: z.string(),
                   accreditations: z.array(z.string()),
+                  offers: z.array(ClinicOfferSummarySchema),
                 }),
               ),
             }),
@@ -592,12 +629,35 @@ export function createPatientMatchingRoutes(
               .from(clinicAccreditations)
               .where(inArray(clinicAccreditations.clinicId, clinicIds));
 
+            const offerRows = await tx
+              .select()
+              .from(clinicOffers)
+              .where(inArray(clinicOffers.matchId, matchRows.map((m) => m.id)))
+              .orderBy(desc(clinicOffers.createdAt));
+
             const items = matchRows.map((m) => {
               const clinic = clinicRows.find((c) => c.id === m.clinicId)!;
               const off = offeringRows.find((o) => o.clinicId === m.clinicId) ?? null;
               const accrs = accrRows
                 .filter((a) => a.clinicId === m.clinicId)
                 .map((a) => a.authority);
+              const pricingLocked = !isMatchStatePricingUnlocked(
+                m.state as MatchState,
+              );
+              const matchOffers = pricingLocked
+                ? []
+                : offerRows
+                    .filter((o) => o.matchId === m.id)
+                    .map((o) => ({
+                      id: o.id,
+                      confirmedPriceEur: o.confirmedPriceEur,
+                      stayDays: o.stayDays,
+                      visitsCount: o.visitsCount,
+                      inclusions: o.inclusions,
+                      aftercareProtocol: o.aftercareProtocol,
+                      clinicMessage: o.clinicMessage,
+                      createdAt: o.createdAt.toISOString(),
+                    }));
 
               return {
                 id: m.id,
@@ -611,26 +671,129 @@ export function createPatientMatchingRoutes(
                 suitabilityScore: m.suitabilityScore,
                 visibilityBoostApplied: m.visibilityBoostApplied,
                 isFeaturedPartner: m.visibilityBoostApplied,
-                fitReasons: m.fitReasons,
+                fitReasons: sanitizeFitReasonsForLock(
+                  m.fitReasons,
+                  pricingLocked,
+                ),
                 state: m.state,
+                pricingLocked,
                 aftercarePolicy: clinic.aftercarePolicy,
                 accreditations: accrs,
-                indicativeRange: off
-                  ? {
-                      priceMinEur: off.priceMinEur,
-                      priceMaxEur: off.priceMaxEur,
-                      stayDaysMin: off.stayDaysMin,
-                      stayDaysMax: off.stayDaysMax,
-                      visitsCount: off.visitsCount,
-                      remoteAftercareIncluded: off.remoteAftercareIncluded,
-                      priceConfirmedByClinicDisclaimer:
-                        off.priceConfirmedByClinicDisclaimer,
-                    }
-                  : null,
+                indicativeRange: serializeIndicativeRange(off, pricingLocked),
+                offers: matchOffers,
               };
             });
 
             return { items };
+          },
+        );
+      },
+    );
+
+    // GET /api/v1/matches/:matchId (single match detail — unlocks pricing & offers once MATCHED)
+    app.get(
+      "/:matchId",
+      {
+        preHandler: patientOnly,
+        schema: {
+          tags: ["Matching (Patient)"],
+          summary:
+            "Get single match detail (pricing & clinic offers unlocked once MATCHED)",
+          params: z.object({ matchId: z.string().uuid() }),
+          response: {
+            200: MatchCardSchema.extend({
+              aftercarePolicy: z.string(),
+              languagesSpoken: z.array(z.string()),
+              accreditations: z.array(z.string()),
+              offers: z.array(ClinicOfferSummarySchema),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PATIENT" },
+          async (tx) => {
+            const [m] = await tx
+              .select()
+              .from(matches)
+              .where(eq(matches.id, request.params.matchId))
+              .limit(1);
+
+            if (!m) {
+              throw new NotFoundError("Match not found");
+            }
+
+            const [clinic] = await tx
+              .select()
+              .from(clinics)
+              .where(eq(clinics.id, m.clinicId))
+              .limit(1);
+
+            if (!clinic) {
+              throw new NotFoundError("Clinic not found");
+            }
+
+            const [off] = await tx
+              .select()
+              .from(clinicTreatments)
+              .where(eq(clinicTreatments.clinicId, clinic.id))
+              .limit(1);
+
+            const accrRows = await tx
+              .select({ authority: clinicAccreditations.authority })
+              .from(clinicAccreditations)
+              .where(eq(clinicAccreditations.clinicId, clinic.id));
+
+            const pricingLocked = !isMatchStatePricingUnlocked(
+              m.state as MatchState,
+            );
+
+            const offerRows = pricingLocked
+              ? []
+              : await tx
+                  .select()
+                  .from(clinicOffers)
+                  .where(eq(clinicOffers.matchId, m.id))
+                  .orderBy(desc(clinicOffers.createdAt));
+
+            return {
+              id: m.id,
+              clinicId: clinic.id,
+              clinicSlug: clinic.slug,
+              clinicName: clinic.name,
+              logoUrl: resolvePublicMediaUrl(clinic.logoObjectKey),
+              logoSurfaceTone: clinic.logoSurfaceTone,
+              city: clinic.city,
+              district: clinic.district,
+              aftercarePolicy: clinic.aftercarePolicy,
+              languagesSpoken: clinic.languagesSpoken,
+              accreditations: accrRows.map((a) => a.authority),
+              suitabilityScore: m.suitabilityScore,
+              visibilityBoostApplied: m.visibilityBoostApplied,
+              isFeaturedPartner: m.visibilityBoostApplied,
+              fitReasons: sanitizeFitReasonsForLock(
+                m.fitReasons,
+                pricingLocked,
+              ),
+              state: m.state,
+              pricingLocked,
+              indicativeRange: serializeIndicativeRange(
+                off ?? null,
+                pricingLocked,
+              ),
+              offers: offerRows.map((o) => ({
+                id: o.id,
+                confirmedPriceEur: o.confirmedPriceEur,
+                stayDays: o.stayDays,
+                visitsCount: o.visitsCount,
+                inclusions: o.inclusions,
+                aftercareProtocol: o.aftercareProtocol,
+                clinicMessage: o.clinicMessage,
+                createdAt: o.createdAt.toISOString(),
+              })),
+            };
           },
         );
       },

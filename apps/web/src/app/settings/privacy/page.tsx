@@ -2,7 +2,14 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, LogOut, Shield, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  LogOut,
+  Mail,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
 import {
@@ -21,6 +28,9 @@ interface PatientProfileData {
   firstName: string;
   lastName: string;
   phone: string | null;
+  email: string | null;
+  emailNotificationsOptIn: boolean;
+  shouldPromptForEmail: boolean;
   medicalNotes: string | null;
   dentalHistory: string | null;
   allergies: string | null;
@@ -28,24 +38,30 @@ interface PatientProfileData {
   countryCode: string;
 }
 
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function PrivacyWorkspace() {
   const router = useRouter();
-  const { logout, clearLocalSession } = useAuth();
+  const { logout, clearLocalSession, updateUserSummary } = useAuth();
   const { pushToast } = useToast();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [forgetModalOpen, setForgetModalOpen] = useState(false);
   const [forgetting, setForgetting] = useState(false);
 
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [emailNotificationsOptIn, setEmailNotificationsOptIn] = useState(false);
   const [medicalNotes, setMedicalNotes] = useState("");
   const [dentalHistory, setDentalHistory] = useState("");
   const [allergies, setAllergies] = useState("");
   const [preferredLocale, setPreferredLocale] = useState("en");
-  const [countryCode, setCountryCode] = useState("DE");
+  const [countryCode, setCountryCode] = useState("GB");
 
   const load = useCallback(async () => {
     try {
@@ -55,13 +71,15 @@ function PrivacyWorkspace() {
       setFirstName(p.firstName);
       setLastName(p.lastName);
       setPhone(p.phone ?? "");
+      setEmail(p.email ?? "");
+      setEmailNotificationsOptIn(p.emailNotificationsOptIn);
       setMedicalNotes(p.medicalNotes ?? "");
       setDentalHistory(p.dentalHistory ?? "");
       setAllergies(p.allergies ?? "");
       setPreferredLocale(p.preferredLocale);
       setCountryCode(p.countryCode);
     } catch {
-      pushToast("Could not load encrypted profile.", "error");
+      pushToast("Unable to load your encrypted profile.", "error");
     } finally {
       setLoading(false);
     }
@@ -71,27 +89,76 @@ function PrivacyWorkspace() {
     void load();
   }, [load]);
 
+  async function saveEmailPreferences(e: React.FormEvent) {
+    e.preventDefault();
+    setEmailError(null);
+    const trimmed = email.trim().toLowerCase();
+    if (trimmed && !SIMPLE_EMAIL_RE.test(trimmed)) {
+      setEmailError("Please enter a valid email address.");
+      return;
+    }
+
+    setSavingEmail(true);
+    try {
+      const res = await apiRequest<{
+        email: string | null;
+        emailNotificationsOptIn: boolean;
+        shouldPromptForEmail: boolean;
+      }>("/api/v1/patients/me/email", {
+        method: "PATCH",
+        body: {
+          email: trimmed ? trimmed : null,
+          emailNotificationsOptIn: trimmed ? emailNotificationsOptIn : false,
+        },
+      });
+      setEmail(res.email ?? "");
+      setEmailNotificationsOptIn(res.emailNotificationsOptIn);
+      updateUserSummary({
+        email: res.email,
+        emailNotificationsOptIn: res.emailNotificationsOptIn,
+        shouldPromptForEmail: res.shouldPromptForEmail,
+      });
+      pushToast("Email preferences saved.", "success");
+    } catch (err) {
+      setEmailError(
+        err instanceof ApiError
+          ? err.detail
+          : "Unable to update your email right now.",
+      );
+    } finally {
+      setSavingEmail(false);
+    }
+  }
+
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiRequest("/api/v1/patients/me/profile", {
-        method: "PUT",
-        body: {
-          firstName,
-          lastName,
-          phone: phone.trim() ? phone.trim() : null,
-          medicalNotes: medicalNotes.trim() ? medicalNotes.trim() : null,
-          dentalHistory: dentalHistory.trim() ? dentalHistory.trim() : null,
-          allergies: allergies.trim() ? allergies.trim() : null,
-          preferredLocale,
-          countryCode,
+      const updated = await apiRequest<PatientProfileData>(
+        "/api/v1/patients/me/profile",
+        {
+          method: "PUT",
+          body: {
+            firstName,
+            lastName,
+            phone: phone.trim() ? phone.trim() : null,
+            medicalNotes: medicalNotes.trim() ? medicalNotes.trim() : null,
+            dentalHistory: dentalHistory.trim() ? dentalHistory.trim() : null,
+            allergies: allergies.trim() ? allergies.trim() : null,
+            preferredLocale,
+            countryCode,
+          },
         },
+      );
+      updateUserSummary({
+        firstName: updated.firstName,
+        lastName: updated.lastName,
+        phone: updated.phone,
       });
       pushToast("Encrypted profile updated.", "success");
     } catch (err) {
       pushToast(
-        err instanceof ApiError ? err.detail : "Save failed.",
+        err instanceof ApiError ? err.detail : "Unable to save changes.",
         "error",
       );
     } finally {
@@ -108,13 +175,13 @@ function PrivacyWorkspace() {
       clearLocalSession();
       setForgetModalOpen(false);
       pushToast(
-        "Your personal data key has been destroyed (GDPR Art. 17).",
+        "Your personal encryption key has been destroyed (GDPR Art. 17).",
         "info",
       );
       router.push("/");
     } catch (err) {
       pushToast(
-        err instanceof ApiError ? err.detail : "Erasure request failed.",
+        err instanceof ApiError ? err.detail : "Unable to erase account.",
         "error",
       );
     } finally {
@@ -132,14 +199,18 @@ function PrivacyWorkspace() {
     <div className="mx-auto max-w-2xl px-4 py-8 md:py-12 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <Badge tone="encrypted">AES-256-GCM envelope encrypted</Badge>
+          <Badge tone="encrypted">AES-256-GCM Envelope Encryption</Badge>
           <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F]">
-            Privacy &amp;{" "}
+            Account &amp;{" "}
             <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-            profile<span className="text-[#C4693F]">.</span>
+            privacy<span className="text-[#C4693F]">.</span>
           </h1>
         </div>
-        <Button variant="secondary" size="md" onClick={() => void handleLogout()}>
+        <Button
+          variant="secondary"
+          size="md"
+          onClick={() => void handleLogout()}
+        >
           <LogOut className="h-4 w-4 inline mr-1.5" />
           Sign out
         </Button>
@@ -148,82 +219,173 @@ function PrivacyWorkspace() {
       {loading ? (
         <Skeleton className="h-72 w-full" />
       ) : (
-        <Card surface="warm-white" className="p-6 md:p-8">
-          <form onSubmit={saveProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-[14px] font-semibold">First name</label>
-                <input
-                  type="text"
-                  required
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
-                />
+        <>
+          {/* Dedicated Contact & Email Card */}
+          <Card surface="warm-white" className="p-6 md:p-8 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F] shrink-0">
+                <Mail className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="space-y-1">
-                <label className="text-[14px] font-semibold">Last name</label>
-                <input
-                  type="text"
-                  required
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
-                />
+                <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
+                  Contact &amp; Email Preferences
+                </h2>
+                <p className="text-[14px] text-[#3F594E]">
+                  Add or update your email address anytime and choose whether
+                  you want to receive quiet follow-up notifications.
+                </p>
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="text-[14px] font-semibold">Phone (optional)</label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+491701234567"
-                className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
-              />
-            </div>
+            <form
+              onSubmit={saveEmailPreferences}
+              noValidate
+              className="space-y-4"
+            >
+              {emailError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-[#8C2D19]/40 bg-[#8C2D19]/8 p-3 text-[14px] text-[#8C2D19]"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{emailError}</span>
+                </div>
+              )}
 
-            <div className="space-y-1">
-              <label className="text-[14px] font-semibold">
-                Medical notes (encrypted at rest)
-              </label>
-              <textarea
-                rows={3}
-                value={medicalNotes}
-                onChange={(e) => setMedicalNotes(e.target.value)}
-                className="w-full rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] p-3.5 text-[16px]"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-[14px] font-semibold">
-                  Dental history
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-email"
+                  className="block text-[14px] font-semibold text-[#1D3B2F]"
+                >
+                  Email address (optional)
                 </label>
                 <input
-                  type="text"
-                  value={dentalHistory}
-                  onChange={(e) => setDentalHistory(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                  id="settings-email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailError(null);
+                  }}
+                  placeholder="you@example.com"
+                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px] text-[#1D3B2F]"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[14px] font-semibold">Allergies</label>
-                <input
-                  type="text"
-                  value={allergies}
-                  onChange={(e) => setAllergies(e.target.value)}
-                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
-                />
-              </div>
-            </div>
 
-            <Button type="submit" size="lg" fullWidth loading={saving}>
-              Save encrypted profile
-            </Button>
-          </form>
-        </Card>
+              <label className="flex items-start gap-3 rounded-2xl bg-[#F3ECE1] p-3.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={emailNotificationsOptIn}
+                  disabled={!email.trim()}
+                  onChange={(e) => setEmailNotificationsOptIn(e.target.checked)}
+                  className="mt-1 h-5 w-5 accent-[#1D3B2F] shrink-0"
+                />
+                <span className="text-[14px] text-[#1D3B2F]">
+                  <strong className="block">
+                    Receive email notifications
+                  </strong>
+                  <span className="text-[#3F594E]">
+                    New proposals from matched clinics and case updates
+                    (toggle off anytime in one click).
+                  </span>
+                </span>
+              </label>
+
+              <Button
+                type="submit"
+                variant="secondary"
+                size="md"
+                loading={savingEmail}
+              >
+                Save email preferences
+              </Button>
+            </form>
+          </Card>
+
+          {/* Encrypted Identity & Medical Notes Card */}
+          <Card surface="warm-white" className="p-6 md:p-8 space-y-4">
+            <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
+              Identity &amp; Medical Notes
+            </h2>
+            <form onSubmit={saveProfile} noValidate className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[14px] font-semibold">First name</label>
+                  <input
+                    type="text"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[14px] font-semibold">Last name</label>
+                  <input
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[14px] font-semibold">
+                  Phone number (international E.164 format)
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+447700900123"
+                  className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[14px] font-semibold">
+                  Medical notes (encrypted at rest)
+                </label>
+                <textarea
+                  rows={3}
+                  value={medicalNotes}
+                  onChange={(e) => setMedicalNotes(e.target.value)}
+                  className="w-full rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] p-3.5 text-[16px]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[14px] font-semibold">
+                    Dental history
+                  </label>
+                  <input
+                    type="text"
+                    value={dentalHistory}
+                    onChange={(e) => setDentalHistory(e.target.value)}
+                    className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[14px] font-semibold">Allergies</label>
+                  <input
+                    type="text"
+                    value={allergies}
+                    onChange={(e) => setAllergies(e.target.value)}
+                    className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[16px]"
+                  />
+                </div>
+              </div>
+
+              <Button type="submit" size="lg" fullWidth loading={saving}>
+                Save encrypted profile
+              </Button>
+            </form>
+          </Card>
+        </>
       )}
 
       {/* GDPR Art. 17 Right to Erasure */}
@@ -236,8 +398,8 @@ function PrivacyWorkspace() {
             </h2>
             <p className="text-[14px] text-[#3F594E]">
               Permanently destroys your personal encryption key (DEK), revokes
-              all clinic consents and sessions, and renders all encrypted
-              medical data and conversations unreadable forever.
+              all consents and active sessions, and renders your medical data
+              and conversations permanently unreadable.
             </p>
           </div>
         </div>
@@ -247,21 +409,21 @@ function PrivacyWorkspace() {
           onClick={() => setForgetModalOpen(true)}
         >
           <Trash2 className="h-4 w-4 inline mr-1.5" />
-          Delete my account &amp; shred data key
+          Delete account &amp; destroy key
         </Button>
       </Card>
 
       <Modal
         open={forgetModalOpen}
         onClose={() => setForgetModalOpen(false)}
-        title="Confirm permanent data erasure"
+        title="Confirm permanent erasure"
       >
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-2xl bg-[#8C2D19]/8 p-4 text-[15px] text-[#8C2D19]">
             <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
             <span>
-              This action is irreversible. Your encryption key will be shredded
-              and your account deactivated immediately.
+              This action is irreversible. Your encryption key will be
+              destroyed and your account deactivated immediately.
             </span>
           </div>
           <div className="flex flex-col sm:flex-row gap-3">
@@ -278,7 +440,7 @@ function PrivacyWorkspace() {
               loading={forgetting}
               onClick={() => void handleForget()}
             >
-              Confirm permanent erasure
+              Confirm erasure
             </Button>
           </div>
         </div>

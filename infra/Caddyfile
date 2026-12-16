@@ -7,6 +7,10 @@
 	}
 }
 
+www.selectyourclinic.com {
+	redir https://selectyourclinic.com{uri} permanent
+}
+
 {$SYC_CADDY_SITE:https://localhost:8443} {
 	tls {$SYC_CADDY_TLS:internal}
 

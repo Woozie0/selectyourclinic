@@ -155,6 +155,7 @@ describe("Phase 4 — Matching Engine, B2B Billing/Stripe, Medical Vault, Encryp
         password: "MatchingPatientPass!2026",
         firstName: "Jonas",
         lastName: "Keller",
+        phone: `+4915${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         preferredLocale: "de",
         countryCode: "DE",
       },
@@ -363,6 +364,7 @@ describe("Phase 4 — Matching Engine, B2B Billing/Stripe, Medical Vault, Encryp
         password: "PatientB2BPass!2026",
         firstName: "Emma",
         lastName: "Stone",
+        phone: `+4477${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         countryCode: "GB",
       },
     });
@@ -538,6 +540,7 @@ describe("Phase 4 — Matching Engine, B2B Billing/Stripe, Medical Vault, Encryp
         password: "VaultPatientPass!2026",
         firstName: "Nora",
         lastName: "Berger",
+        phone: `+4916${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         countryCode: "DE",
       },
     });
@@ -757,6 +760,7 @@ describe("Phase 4 — Matching Engine, B2B Billing/Stripe, Medical Vault, Encryp
         password: "MessagingPass!2026",
         firstName: "Clara",
         lastName: "Schmidt",
+        phone: `+4917${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         preferredLocale: "de",
         countryCode: "DE",
       },

@@ -113,7 +113,7 @@ describe("Phase 5.5 — Grounded Concierge, pg_trgm Search, Real Logos, RLS & Gu
     const body = res.json();
     expect(body.extractedCriteria.isUnsure).toBe(true);
     expect(body.handoffToGuide).toBe(true);
-    expect(body.reply).toContain("ne pose pas de diagnostic");
+    expect(body.reply).toContain("cannot provide a medical diagnosis");
     expect(body.recommendedClinics.length).toBeGreaterThan(0);
   });
 
@@ -211,6 +211,7 @@ describe("Phase 5.5 — Grounded Concierge, pg_trgm Search, Real Logos, RLS & Gu
         password: "ConciergeStrongPass!2026#",
         firstName: "Nora",
         lastName: "Keller",
+        phone: `+4915${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         preferredLocale: "de",
         countryCode: "DE",
       },

@@ -95,7 +95,7 @@ export function computeMatchScore(
       primaryOffering = exact;
       reasons.push({
         code: "TREATMENT_EXACT_MATCH",
-        label: `Provides ${exact.treatmentName} with transparent pricing`,
+        label: `Provides ${exact.treatmentName} with verified clinical protocol`,
       });
     } else {
       // Unsuitable for specific treatment -> capped so total score < 60
@@ -119,13 +119,13 @@ export function computeMatchScore(
       score += 20;
       reasons.push({
         code: "BUDGET_FULL_FIT",
-        label: `Indicative €${primaryOffering.priceMinEur.toLocaleString("en-US")}–€${primaryOffering.priceMaxEur.toLocaleString("en-US")} fits your budget`,
+        label: "Aligned comfortably with your target budget range",
       });
     } else if (primaryOffering.priceMinEur <= qual.step3BudgetEurMax) {
       score += 14;
       reasons.push({
         code: "BUDGET_START_FIT",
-        label: `Starts at €${primaryOffering.priceMinEur.toLocaleString("en-US")} within your target budget`,
+        label: "Starting treatment plan aligns with your target budget",
       });
     } else if (primaryOffering.priceMinEur <= qual.step3BudgetEurMax * 1.15) {
       score += 6;

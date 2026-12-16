@@ -31,6 +31,12 @@ export interface AuthUserSummary {
   mfaRequired: boolean;
   mfaEnrolled: boolean;
   mfaVerified: boolean;
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  emailNotificationsOptIn: boolean;
+  shouldPromptForEmail: boolean;
 }
 
 export interface AuthResponse {

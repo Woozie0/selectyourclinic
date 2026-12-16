@@ -61,10 +61,7 @@ export class SmtpMailerService implements MailerService {
       return;
     }
 
-    const subject =
-      params.locale === "fr"
-        ? "Bienvenue sur SelectYourClinic — Votre espace sécurisé est prêt"
-        : "Welcome to SelectYourClinic — Your secure space is ready";
+    const subject = "Welcome to SelectYourClinic — Your secure space is ready";
 
     try {
       await this.transporter.sendMail({

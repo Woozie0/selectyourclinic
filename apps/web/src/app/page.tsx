@@ -1,11 +1,14 @@
 import React from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
   CheckCircle2,
+  Compass,
+  HeartHandshake,
   Lock,
   MessageCircleHeart,
   ShieldCheck,
-  SlidersHorizontal,
+  Unlock,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ConciergeWorkspace } from "@/components/ConciergeWorkspace";
@@ -30,12 +33,12 @@ interface PublicClinic {
   aftercarePolicy: string;
   logoUrl: string | null;
   logoSurfaceTone: "LIGHT" | "DARK";
+  pricingLocked: boolean;
   treatments: Array<{
     treatmentId: string;
     treatmentSlug: string;
     treatmentName: string;
-    priceMinEur: number;
-    priceMaxEur: number;
+    pricingLocked: boolean;
     stayDaysMin: number;
     stayDaysMax: number;
     visitsCount: number;
@@ -70,12 +73,12 @@ export default async function LandingPage() {
 
   return (
     <AppShell>
-      {/* Hero Split Section */}
-      <section className="mx-auto max-w-[1280px] px-4 md:px-8 pt-8 md:pt-12 pb-10 md:pb-14">
+      {/* Hero Split Section — Editorial, calm, zero prices, zero login pressure */}
+      <section className="mx-auto max-w-[1280px] px-4 md:px-8 pt-8 md:pt-14 pb-10 md:pb-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           {/* Left Editorial Column */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="h-11 w-11 rounded-2xl overflow-hidden border border-[#1D3B2F]/15 bg-[#F3ECE1] shrink-0">
                 <VideoPlayer
                   mp4Src="/media/logo-animation.mp4"
@@ -85,9 +88,13 @@ export default async function LandingPage() {
                 />
               </div>
               <Badge tone="verified">100% free for patients</Badge>
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#A4522C]">
+                <span className="h-2 w-2 rounded-full bg-[#C4693F]" aria-hidden="true" />
+                Choice, made clear.
+              </span>
             </div>
 
-            <h1 className="text-[38px] sm:text-[50px] lg:text-[62px] font-semibold leading-[1.05] tracking-[-0.02em] text-[#1D3B2F]">
+            <h1 className="text-[38px] sm:text-[52px] lg:text-[62px] font-semibold leading-[1.04] tracking-[-0.02em] text-[#1D3B2F]">
               Find the right clinic for{" "}
               <span className="font-editorial-italic text-[#C4693F] text-[1.08em]">
                 you
@@ -95,21 +102,22 @@ export default async function LandingPage() {
               <span className="text-[#C4693F]">.</span>
             </h1>
 
-            <p className="max-w-xl text-[18px] md:text-[20px] leading-[1.5] text-[#3F594E]">
-              Compare verified dental clinics side by side — indicative pricing,
-              how long you stay, visits required, and remote aftercare at home.
-              Choice, made clear.
+            <p className="max-w-xl text-[18px] md:text-[20px] leading-[1.52] text-[#3F594E]">
+              Explore verified dental clinics freely — stay length, visits
+              required, languages spoken, and remote aftercare. Match with the
+              clinics that fit you to unlock pricing and message them directly.
             </p>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
               <a href="#concierge" className="sm:w-auto">
                 <Button fullWidth size="lg">
-                  Ask SelectYourClinic now
+                  Describe what I need
+                  <ArrowRight className="h-4 w-4 inline ml-2" aria-hidden="true" />
                 </Button>
               </a>
-              <Link href="/guide" className="sm:w-auto">
+              <Link href="/discover" className="sm:w-auto">
                 <Button fullWidth variant="secondary" size="lg">
-                  Talk to a Patient Guide
+                  Explore clinics freely
                 </Button>
               </Link>
             </div>
@@ -117,21 +125,21 @@ export default async function LandingPage() {
             <p className="text-[14px] text-[#3F594E] flex items-center gap-2">
               <Lock className="h-4 w-4 text-[#1D3B2F] shrink-0" aria-hidden="true" />
               <span>
-                Your photos &amp; X-rays stay encrypted and are shared only with
-                clinics you explicitly choose.
+                No account required to explore · Your medical files stay
+                encrypted and under your control.
               </span>
             </p>
           </div>
 
           {/* Right Framed 9:16 Product Video */}
           <div className="lg:col-span-5 flex justify-center">
-            <div className="relative w-full max-w-[290px] sm:max-w-[310px] rounded-[2.25rem] border-[6px] border-[#1D3B2F] bg-[#F3ECE1] shadow-xl overflow-hidden">
+            <div className="relative w-full max-w-[285px] sm:max-w-[310px] rounded-[2.25rem] border-[6px] border-[#1D3B2F] bg-[#F3ECE1] shadow-xl overflow-hidden">
               <div className="aspect-[9/16] w-full">
                 <VideoPlayer
                   mp4Src="/media/marketing-video.mp4"
                   webmSrc="/media/marketing-video.webm"
                   posterSrc="/media/marketing-video.poster.webp"
-                  ariaLabel="Select Your Clinic mobile walkthrough"
+                  ariaLabel="Select Your Clinic mobile preview"
                 />
               </div>
             </div>
@@ -139,22 +147,27 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      {/* Reassuring Partner Clinics Logo Strip (100% loaded dynamically from MinIO) */}
+      {/* Partner Clinics Trust Strip — all 12 real logos from MinIO */}
       {clinicsWithLogos.length > 0 && (
         <section
           aria-label="Verified partner clinics"
-          className="border-y border-[#1D3B2F]/12 bg-[#FFFDF8]/75"
+          className="border-y border-[#1D3B2F]/12 bg-[#FFFDF8]/80"
         >
-          <div className="mx-auto max-w-[1280px] px-4 md:px-8 py-6 space-y-3">
-            <p className="text-[13px] font-semibold uppercase tracking-wider text-[#3F594E]">
-              Verified partner clinics ({clinicsWithLogos.length})
-            </p>
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="mx-auto max-w-[1280px] px-4 md:px-8 py-7 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold uppercase tracking-wider text-[#3F594E]">
+                Verified partner clinics ({clinicsWithLogos.length})
+              </p>
+              <span className="text-[13px] text-[#3F594E]">
+                Audited accreditations · Verified post-op aftercare
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {clinicsWithLogos.map((c) => (
                 <a
                   key={c.id}
                   href="#concierge"
-                  className="inline-flex items-center gap-2.5 rounded-2xl border border-[#1D3B2F]/10 bg-[#FFFDF8] pr-3.5 pl-1.5 py-1.5 hover:border-[#1D3B2F]/35 transition-colors"
+                  className="inline-flex items-center gap-2.5 rounded-2xl border border-[#1D3B2F]/10 bg-[#FFFDF8] px-2.5 py-2 hover:border-[#1D3B2F]/35 transition-colors min-w-0"
                 >
                   <ClinicLogo
                     logoUrl={c.logoUrl}
@@ -162,7 +175,7 @@ export default async function LandingPage() {
                     clinicName={c.name}
                     size="sm"
                   />
-                  <span className="text-[13px] font-semibold text-[#1D3B2F] whitespace-nowrap">
+                  <span className="text-[13px] font-semibold text-[#1D3B2F] truncate">
                     {c.name}
                   </span>
                 </a>
@@ -172,60 +185,75 @@ export default async function LandingPage() {
         </section>
       )}
 
+      {/* 3-Step Visual Journey */}
+      <section className="mx-auto max-w-[1280px] px-4 md:px-8 pt-12 md:pt-16 pb-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <Card surface="warm-white" className="p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
+                <Compass className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <span className="text-[13px] font-bold text-[#A4522C] tabular-price">
+                01
+              </span>
+            </div>
+            <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
+              Explore freely
+            </h2>
+            <p className="text-[15px] leading-relaxed text-[#3F594E]">
+              Describe what you need in a single sentence or browse verified
+              clinics with zero sign-up pressure.
+            </p>
+          </Card>
+
+          <Card surface="warm-white" className="p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
+                <HeartHandshake className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <span className="text-[13px] font-bold text-[#A4522C] tabular-price">
+                02
+              </span>
+            </div>
+            <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
+              Match on your criteria
+            </h2>
+            <p className="text-[15px] leading-relaxed text-[#3F594E]">
+              Every clinic clearly explains why it fits what you told us: stay
+              duration, languages, accreditations, and remote aftercare.
+            </p>
+          </Card>
+
+          <Card surface="warm-white" className="p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
+                <Unlock className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <span className="text-[13px] font-bold text-[#A4522C] tabular-price">
+                03
+              </span>
+            </div>
+            <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
+              Unlock pricing &amp; connect
+            </h2>
+            <p className="text-[15px] leading-relaxed text-[#3F594E]">
+              The moment you match with a clinic, its indicative price ranges
+              unlock and encrypted messaging opens — 100% free.
+            </p>
+          </Card>
+        </div>
+      </section>
+
       {/* Organic Conversational Concierge (Zero-Friction Entry directly on /) */}
       <section
         id="concierge"
-        className="mx-auto max-w-[1280px] px-4 md:px-8 py-12 md:py-16"
+        className="mx-auto max-w-[1280px] px-4 md:px-8 py-10 md:py-14"
       >
         <ConciergeWorkspace />
       </section>
 
-      {/* Three Clear Guarantees */}
-      <section className="border-y border-[#1D3B2F]/12 bg-[#FFFDF8]">
-        <div className="mx-auto max-w-[1280px] px-4 md:px-8 py-12 grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="space-y-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
-              <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <h2 className="text-[20px] font-semibold">
-              Explainable clinical matching
-            </h2>
-            <p className="text-[16px] text-[#3F594E]">
-              Every recommendation shows why it fits your needs. Paid partner
-              visibility never overrides clinical suitability.
-            </p>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <h2 className="text-[20px] font-semibold">
-              Verified clinics &amp; revocable consent
-            </h2>
-            <p className="text-[16px] text-[#3F594E]">
-              Metadata (EXIF/GPS) is stripped automatically from uploads. Grant
-              or revoke clinic file access in one click.
-            </p>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
-              <MessageCircleHeart className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <h2 className="text-[20px] font-semibold">
-              A real person when you prefer to talk
-            </h2>
-            <p className="text-[16px] text-[#3F594E]">
-              Multilingual Patient Guides help you compare options or figure out
-              what you need — at zero cost.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Live Verified Clinics Catalog (from PostgreSQL API + MinIO Logos) */}
-      <section className="mx-auto max-w-[1280px] px-4 md:px-8 py-12 md:py-16 space-y-6">
+      {/* Live Verified Clinics Showcase (Zero Prices Pre-Match) */}
+      <section className="mx-auto max-w-[1280px] px-4 md:px-8 py-10 md:py-14 space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1.5">
             <h2 className="text-[28px] md:text-[34px] font-semibold leading-[1.2] text-[#1D3B2F]">
@@ -234,13 +262,13 @@ export default async function LandingPage() {
               clinic<span className="text-[#C4693F]">.</span>
             </h2>
             <p className="text-[16px] text-[#3F594E]">
-              Treatment prices are indicative starting ranges and confirmed
-              directly by each clinic.
+              Compare clinical quality, stay length, and remote aftercare.
+              Pricing unlocks as soon as you match.
             </p>
           </div>
-          <Link href="/onboarding">
+          <Link href="/discover">
             <Button variant="secondary" size="md">
-              Match via 4-step quiz
+              Explore all clinics
             </Button>
           </Link>
         </div>
@@ -255,7 +283,7 @@ export default async function LandingPage() {
                 bestFitBadge={idx === 0}
                 className="p-6 flex flex-col justify-between gap-5"
               >
-                <div className="space-y-3">
+                <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <ClinicLogo
@@ -265,7 +293,7 @@ export default async function LandingPage() {
                         size="md"
                       />
                       <div className="min-w-0">
-                        <h3 className="text-[20px] font-semibold text-[#1D3B2F] truncate">
+                        <h3 className="text-[19px] font-semibold text-[#1D3B2F] truncate">
                           {clinic.name}
                         </h3>
                         <p className="text-[14px] text-[#3F594E]">
@@ -273,16 +301,11 @@ export default async function LandingPage() {
                         </p>
                       </div>
                     </div>
-                    {primaryTx && (
-                      <div className="text-right shrink-0">
-                        <span className="block text-[12px] text-[#3F594E]">
-                          from
-                        </span>
-                        <span className="tabular-price text-[22px] font-extrabold text-[#1D3B2F]">
-                          €{primaryTx.priceMinEur.toLocaleString("en-US")}
-                        </span>
-                      </div>
-                    )}
+                  </div>
+
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-3 py-1 text-[12px] font-semibold text-[#A4522C]">
+                    <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Pricing unlocked after match</span>
                   </div>
 
                   {primaryTx && (
@@ -304,13 +327,21 @@ export default async function LandingPage() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#1D3B2F]/10">
-                  <Badge tone="verified">Verified</Badge>
-                  {clinic.languagesSpoken.slice(0, 3).map((lang) => (
-                    <Badge key={lang} tone="neutral">
-                      {lang.toUpperCase()}
-                    </Badge>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#1D3B2F]/10">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone="verified">Verified</Badge>
+                    {clinic.languagesSpoken.slice(0, 3).map((lang) => (
+                      <Badge key={lang} tone="neutral">
+                        {lang.toUpperCase()}
+                      </Badge>
+                    ))}
+                  </div>
+                  <Link
+                    href="/discover"
+                    className="text-[13px] font-semibold text-[#A4522C] hover:underline underline-offset-4"
+                  >
+                    View →
+                  </Link>
                 </div>
               </Card>
             );
@@ -318,8 +349,43 @@ export default async function LandingPage() {
         </div>
       </section>
 
+      {/* Reassurance Strip */}
+      <section className="border-y border-[#1D3B2F]/12 bg-[#FFFDF8]">
+        <div className="mx-auto max-w-[1280px] px-4 md:px-8 py-10 grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F] shrink-0">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
+                Medical privacy &amp; revocable consent
+              </h2>
+              <p className="text-[15px] text-[#3F594E]">
+                EXIF/GPS metadata is stripped automatically from every photo.
+                You decide in one click which clinic can view your records.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F] shrink-0">
+              <MessageCircleHeart className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
+                A human Patient Guide whenever you’re unsure
+              </h2>
+              <p className="text-[15px] text-[#3F594E]">
+                A multilingual advisor helps you compare options clearly and for
+                free, with zero sales pressure.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Dark Evergreen Closing CTA Band */}
-      <section className="mx-auto max-w-[1280px] px-4 md:px-8 pb-12">
+      <section className="mx-auto max-w-[1280px] px-4 md:px-8 py-12">
         <Card surface="evergreen" className="p-8 md:p-12">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">
@@ -331,19 +397,19 @@ export default async function LandingPage() {
                 time<span className="text-[#E89A73]">.</span>
               </h2>
               <p className="text-[17px] text-[#F3ECE1]/85">
-                Start naturally in a conversation above, answer 4 optional
-                questions, or speak directly with a human Patient Guide.
+                Start with a single sentence above, explore clinics freely, or
+                speak with a Patient Guide.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">
               <a href="#concierge">
                 <Button variant="terracotta" size="lg">
-                  Explore via conversation
+                  Explore by conversation
                 </Button>
               </a>
-              <Link href="/onboarding">
+              <Link href="/discover">
                 <Button variant="secondary" size="lg">
-                  4-step quiz
+                  Browse clinics
                 </Button>
               </Link>
             </div>

@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  AlertCircle,
   ArrowRight,
   Bookmark,
   Check,
@@ -28,6 +27,7 @@ import {
 } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { PatientAuthForm } from "./PatientAuthForm";
 
 export interface ConciergeCriterionPill {
   key:
@@ -60,10 +60,12 @@ export interface ConciergeClinicCard {
   accreditations: string[];
   highlights: string[];
   fitReasons: Array<{ code: string; label: string }>;
+  pricingLocked: boolean;
   indicativeRange: {
     treatmentName: string;
-    priceMinEur: number;
-    priceMaxEur: number;
+    pricingLocked: boolean;
+    priceMinEur?: number;
+    priceMaxEur?: number;
     stayDaysMin: number;
     stayDaysMax: number;
     visitsCount: number;
@@ -92,10 +94,10 @@ interface ConciergeApiResponse {
 }
 
 const STARTER_PROMPTS = [
-  "I'm looking for dental implants under €4,800 with remote aftercare",
-  "Je ne sais pas encore quel traitement choisir",
-  "Gentle clinic for dental anxiety with a short 4-day stay",
-  "Facettes ou couronnes avec équipe francophone",
+  "I’m looking for dental implants with remote aftercare",
+  "I’m not sure which treatment I need yet",
+  "Gentle clinic for anxious patients, short 4-day stay",
+  "Veneers or crowns with an English-speaking team",
 ];
 
 export function ConciergeWorkspace({
@@ -104,7 +106,7 @@ export function ConciergeWorkspace({
   compactHeader?: boolean;
 }) {
   const router = useRouter();
-  const { isAuthenticated, registerPatient, getAccessToken } = useAuth();
+  const { isAuthenticated, getAccessToken } = useAuth();
   const { pushToast } = useToast();
 
   const [input, setInput] = useState("");
@@ -120,15 +122,11 @@ export function ConciergeWorkspace({
   );
   const [pendingActionKey, setPendingActionKey] = useState<string | null>(null);
 
-  // Minimal 2-field quick signup modal triggered only when guest clicks Save / Match
+  // Triggered ONLY when guest voluntarily clicks Match / Save
   const [signupTarget, setSignupTarget] = useState<{
     clinic: ConciergeClinicCard;
     action: "SAVED" | "MATCHED";
   } | null>(null);
-  const [signupEmail, setSignupEmail] = useState("");
-  const [signupPassword, setSignupPassword] = useState("");
-  const [signupError, setSignupError] = useState<string | null>(null);
-  const [signupSubmitting, setSignupSubmitting] = useState(false);
 
   // Load persisted encrypted thread if already authenticated
   useEffect(() => {
@@ -255,14 +253,13 @@ export function ConciergeWorkspace({
     action: "SAVED" | "MATCHED",
   ) {
     if (!isAuthenticated) {
-      setSignupError(null);
       setSignupTarget({ clinic, action });
       return;
     }
 
     setPendingActionKey(`${clinic.clinicId}:${action}`);
     try {
-      let targetMatchId = clinic.matchId;
+      const targetMatchId = clinic.matchId;
       if (!targetMatchId) {
         const attachRes = await apiRequest<ConciergeApiResponse>(
           "/api/v1/concierge/attach-guest",
@@ -274,7 +271,7 @@ export function ConciergeWorkspace({
         setClinics(attachRes.recommendedClinics);
         pushToast(
           action === "MATCHED"
-            ? `Matched with ${clinic.clinicName}. Encrypted chat is ready.`
+            ? `Matched with ${clinic.clinicName} — pricing is now unlocked.`
             : `${clinic.clinicName} saved.`,
           "success",
         );
@@ -285,20 +282,49 @@ export function ConciergeWorkspace({
         method: "POST",
         body: { action },
       });
-      setClinics((prev) =>
-        prev.map((c) =>
-          c.clinicId === clinic.clinicId ? { ...c, matchState: action } : c,
-        ),
-      );
-      pushToast(
-        action === "MATCHED"
-          ? `Matched with ${clinic.clinicName}. Encrypted chat is open.`
-          : `${clinic.clinicName} saved to your list.`,
-        "success",
-      );
+
+      if (action === "MATCHED") {
+        try {
+          const refreshed = await apiRequest<ConciergeApiResponse>(
+            "/api/v1/concierge/threads/current",
+          );
+          if (refreshed.recommendedClinics.length > 0) {
+            setClinics(refreshed.recommendedClinics);
+          } else {
+            setClinics((prev) =>
+              prev.map((c) =>
+                c.clinicId === clinic.clinicId
+                  ? { ...c, matchState: action, pricingLocked: false }
+                  : c,
+              ),
+            );
+          }
+        } catch {
+          setClinics((prev) =>
+            prev.map((c) =>
+              c.clinicId === clinic.clinicId
+                ? { ...c, matchState: action, pricingLocked: false }
+                : c,
+            ),
+          );
+        }
+        pushToast(
+          `Matched with ${clinic.clinicName} — pricing is now unlocked.`,
+          "success",
+        );
+      } else {
+        setClinics((prev) =>
+          prev.map((c) =>
+            c.clinicId === clinic.clinicId ? { ...c, matchState: action } : c,
+          ),
+        );
+        pushToast(`${clinic.clinicName} added to your shortlist.`, "success");
+      }
     } catch (err) {
       pushToast(
-        err instanceof ApiError ? err.detail : "Could not update clinic choice.",
+        err instanceof ApiError
+          ? err.detail
+          : "Unable to update your selection.",
         "error",
       );
     } finally {
@@ -306,27 +332,9 @@ export function ConciergeWorkspace({
     }
   }
 
-  async function handleQuickSignupAndAttach(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleAuthCompleteAndAttach() {
     if (!signupTarget) return;
-    setSignupError(null);
-    setSignupSubmitting(true);
-
     try {
-      const cleanEmail = signupEmail.trim();
-      const inferredFirst =
-        cleanEmail.split("@")[0]?.replace(/[^a-zA-Z]/g, "").slice(0, 24) ||
-        "Patient";
-
-      await registerPatient({
-        email: cleanEmail,
-        password: signupPassword,
-        firstName: inferredFirst,
-        lastName: "SelectYourClinic",
-        preferredLocale: "en",
-        countryCode: "DE",
-      });
-
       const attached = await apiRequest<ConciergeApiResponse>(
         "/api/v1/concierge/attach-guest",
         {
@@ -346,19 +354,20 @@ export function ConciergeWorkspace({
 
       const actionLabel =
         signupTarget.action === "MATCHED"
-          ? "Account created & matched. Your conversation is saved."
-          : "Account created & clinic saved.";
+          ? `Matched with ${signupTarget.clinic.clinicName} — pricing is now unlocked.`
+          : `${signupTarget.clinic.clinicName} saved to your shortlist.`;
+
       setSignupTarget(null);
-      setSignupPassword("");
       pushToast(actionLabel, "success");
+      router.refresh();
     } catch (err) {
-      setSignupError(
+      pushToast(
         err instanceof ApiError
           ? err.detail
-          : "Unable to create your free space right now.",
+          : "Unable to sync your selection.",
+        "error",
       );
-    } finally {
-      setSignupSubmitting(false);
+      setSignupTarget(null);
     }
   }
 
@@ -538,7 +547,7 @@ export function ConciergeWorkspace({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask in English or French (e.g. implants under €4,500, short stay)…"
+                placeholder="Describe what you need (e.g. dental implants, short stay, gentle care)…"
                 aria-label="Describe what kind of dental care you are looking for"
                 className="flex-1 min-h-[48px] rounded-full border border-[#1D3B2F]/22 bg-[#FFFDF8] px-4 text-[15px] text-[#1D3B2F] placeholder:text-[#3F594E]/75"
               />
@@ -613,7 +622,7 @@ export function ConciergeWorkspace({
                     : "No exact match for all filters"}
                 </h3>
                 <p className="text-[13px] text-[#3F594E]">
-                  Indicative ranges set directly by each clinic.
+                  Indicative pricing unlocks as soon as you match with a clinic.
                 </p>
               </div>
 
@@ -674,11 +683,20 @@ export function ConciergeWorkspace({
                         {c.indicativeRange && (
                           <>
                             <div>
-                              <dt className="text-[#3F594E]">Indicative price</dt>
-                              <dd className="font-extrabold text-[#1D3B2F] tabular-price">
-                                €{c.indicativeRange.priceMinEur.toLocaleString("en-US")} – €
-                                {c.indicativeRange.priceMaxEur.toLocaleString("en-US")}
-                              </dd>
+                              <dt className="text-[#3F594E]">Pricing</dt>
+                              {!c.pricingLocked &&
+                              c.indicativeRange.priceMinEur !== undefined &&
+                              c.indicativeRange.priceMaxEur !== undefined ? (
+                                <dd className="font-extrabold text-[#1D3B2F] tabular-price">
+                                  €{c.indicativeRange.priceMinEur.toLocaleString("en-US")} – €
+                                  {c.indicativeRange.priceMaxEur.toLocaleString("en-US")}
+                                </dd>
+                              ) : (
+                                <dd className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#A4522C] pt-0.5">
+                                  <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  <span>Pricing unlocked after match</span>
+                                </dd>
+                              )}
                             </div>
                             <div>
                               <dt className="text-[#3F594E]">Stay &amp; visits</dt>
@@ -704,7 +722,9 @@ export function ConciergeWorkspace({
                       loading={pendingActionKey === `${c.clinicId}:MATCHED`}
                       onClick={() => void handleClinicIntentAction(c, "MATCHED")}
                     >
-                      {c.matchState === "MATCHED" ? "Matched" : "Match"}
+                      {c.matchState === "MATCHED"
+                        ? "Matched"
+                        : "Match & unlock pricing"}
                     </Button>
                   </Card>
                 ))}
@@ -745,7 +765,9 @@ export function ConciergeWorkspace({
                         </div>
                       </div>
 
-                      {c.indicativeRange && (
+                      {c.indicativeRange &&
+                      !c.pricingLocked &&
+                      c.indicativeRange.priceMinEur !== undefined ? (
                         <div className="text-right shrink-0">
                           <span className="block text-[11px] text-[#3F594E]">
                             from
@@ -754,6 +776,11 @@ export function ConciergeWorkspace({
                             €{c.indicativeRange.priceMinEur.toLocaleString("en-US")}
                           </span>
                         </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-2.5 py-1 text-[12px] font-semibold text-[#A4522C] shrink-0">
+                          <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>Pricing unlocked after match</span>
+                        </span>
                       )}
                     </div>
 
@@ -828,7 +855,7 @@ export function ConciergeWorkspace({
                               className="h-4 w-4 inline mr-1"
                               aria-hidden="true"
                             />
-                            Match
+                            Match &amp; unlock pricing
                           </Button>
                         </>
                       )}
@@ -892,92 +919,34 @@ export function ConciergeWorkspace({
         )}
       </BottomSheet>
 
-      {/* Ultra-Lightweight 2-Field Account Modal on Save/Match */}
+      {/* Phone-First Quick Auth Modal triggered ONLY on Match / Save */}
       <Modal
         open={Boolean(signupTarget)}
         onClose={() => setSignupTarget(null)}
         title={
-          signupTarget
-            ? `${signupTarget.action === "MATCHED" ? "Match" : "Save"} ${signupTarget.clinic.clinicName}`
-            : "Save your match"
+          signupTarget?.action === "MATCHED"
+            ? `Match with ${signupTarget.clinic.clinicName}`
+            : `Save ${signupTarget?.clinic.clinicName ?? "this clinic"}`
         }
       >
-        <form onSubmit={handleQuickSignupAndAttach} className="space-y-4">
-          <p className="text-[15px] text-[#3F594E]">
-            Create a free encrypted patient space in 10 seconds to keep your
-            conversation, shortlist, and direct clinic messaging.
+        <div className="space-y-4">
+          <p className="text-[15px] leading-relaxed text-[#3F594E]">
+            Your selection is ready — create your access in 15 seconds to match
+            and unlock pricing.
           </p>
 
-          {signupError && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#8C2D19]/40 bg-[#8C2D19]/8 p-3 text-[14px] text-[#8C2D19]"
-            >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{signupError}</span>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="concierge-quick-email"
-              className="block text-[14px] font-semibold text-[#1D3B2F]"
-            >
-              Email
-            </label>
-            <input
-              id="concierge-quick-email"
-              type="email"
-              required
-              value={signupEmail}
-              onChange={(e) => setSignupEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px] text-[#1D3B2F]"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="concierge-quick-password"
-              className="block text-[14px] font-semibold text-[#1D3B2F]"
-            >
-              Password (min. 12 characters)
-            </label>
-            <input
-              id="concierge-quick-password"
-              type="password"
-              required
-              minLength={12}
-              value={signupPassword}
-              onChange={(e) => setSignupPassword(e.target.value)}
-              placeholder="Choose a strong password"
-              className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px] text-[#1D3B2F]"
-            />
-          </div>
-
-          <Button
-            type="submit"
-            fullWidth
-            size="lg"
-            loading={signupSubmitting}
-          >
-            Continue &amp; keep my selection
-          </Button>
-
-          <p className="text-[12px] text-[#3F594E] flex items-center gap-1.5">
-            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              Already have an account?{" "}
-              <Link
-                href="/login?next=/"
-                className="font-semibold text-[#A4522C] underline"
-              >
-                Sign in
-              </Link>
-              .
-            </span>
-          </p>
-        </form>
+          <PatientAuthForm
+            initialMode="register"
+            allowModeSwitch
+            submitRegisterLabel={
+              signupTarget?.action === "MATCHED"
+                ? "Create access & unlock pricing"
+                : "Create access & save"
+            }
+            submitLoginLabel="Sign in & continue"
+            onSuccess={handleAuthCompleteAndAttach}
+          />
+        </div>
       </Modal>
     </div>
   );

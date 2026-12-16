@@ -128,6 +128,7 @@ export async function buildApp(
           "*.stripeSecretKey",
           "*.email",
           "*.phone",
+          "*.identifier",
           "*.firstName",
           "*.lastName",
           "*.medicalNotes",
@@ -341,7 +342,7 @@ export async function buildApp(
     { prefix: "/api/v1/matches" },
   );
 
-  await app.register(createPublicClinicsRoutes(), {
+  await app.register(createPublicClinicsRoutes(jwtService), {
     prefix: "/api/v1/clinics",
   });
 

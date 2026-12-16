@@ -86,22 +86,27 @@ export async function runSeed() {
           id: IDS.patient1User,
           role: "PATIENT" as const,
           email: "lukas.weber@patient.local",
+          phone: "+491701234567",
         },
         {
           id: IDS.patient2User,
           role: "PATIENT" as const,
           email: "claire.moreau@patient.local",
+          phone: "+33612345678",
         },
         {
           id: IDS.patient3User,
           role: "PATIENT" as const,
           email: "sofia.benali@patient.local",
+          phone: "+33698765432",
         },
       ];
 
       const devPasswordHash = await hashPassword("SeedDevPassword!2026");
 
       for (const u of seedUsers) {
+        const phoneBlindIdx =
+          "phone" in u && u.phone ? computeBlindIndex(u.phone, pepper) : null;
         await tx
           .insert(users)
           .values({
@@ -109,12 +114,14 @@ export async function runSeed() {
             role: u.role,
             emailNormalized: u.email,
             emailBlindIdx: computeBlindIndex(u.email, pepper),
+            phoneBlindIdx,
             passwordHash: devPasswordHash,
             isActive: true,
           })
           .onConflictDoUpdate({
             target: users.id,
             set: {
+              phoneBlindIdx,
               passwordHash: devPasswordHash,
               isActive: true,
             },
@@ -650,7 +657,7 @@ export async function runSeed() {
             visibilityBoostApplied: false,
             fitReasons: [
               { code: "VIDEO_CHECKUPS", label: "Structured video check-ups" },
-              { code: "BUDGET_FIT", label: "Within indicative €4,900–€5,700 range" },
+              { code: "BUDGET_FIT", label: "Aligned with your target budget range" },
             ],
             state: "SAVED",
           },

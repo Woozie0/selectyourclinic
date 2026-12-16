@@ -61,6 +61,7 @@ describe("Phase 8 — Guided Dental Camera (6-Angle Vault) & Live Encrypted Cons
         password: "StrongPatientPassword!2026",
         firstName: "Nadia",
         lastName: "Keller",
+        phone: `+336${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         preferredLocale: "fr",
         countryCode: "FR",
       },

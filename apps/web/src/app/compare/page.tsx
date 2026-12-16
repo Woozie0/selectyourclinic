@@ -3,7 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Lock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
 import {
@@ -25,12 +25,14 @@ interface CompareClinic {
   district: string;
   suitabilityScore: number;
   isFeaturedPartner: boolean;
+  pricingLocked: boolean;
   aftercarePolicy: string;
   accreditations: string[];
   fitReasons: Array<{ code: string; label: string }>;
   indicativeRange: {
-    priceMinEur: number;
-    priceMaxEur: number;
+    pricingLocked: boolean;
+    priceMinEur?: number;
+    priceMaxEur?: number;
     stayDaysMin: number;
     stayDaysMax: number;
     visitsCount: number;
@@ -119,7 +121,10 @@ function CompareView() {
                   </div>
                 </div>
 
-                {c.indicativeRange && (
+                {c.indicativeRange &&
+                !c.pricingLocked &&
+                c.indicativeRange.priceMinEur !== undefined &&
+                c.indicativeRange.priceMaxEur !== undefined ? (
                   <div className="pt-2 border-t border-[#1D3B2F]/10">
                     <span className="block text-[12px] text-[#3F594E]">
                       Indicative range
@@ -131,6 +136,13 @@ function CompareView() {
                       up to €
                       {c.indicativeRange.priceMaxEur.toLocaleString("en-US")}
                     </p>
+                  </div>
+                ) : (
+                  <div className="pt-2 border-t border-[#1D3B2F]/10">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-2.5 py-1 text-[12px] font-semibold text-[#A4522C]">
+                      <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>Pricing unlocked after match</span>
+                    </span>
                   </div>
                 )}
 

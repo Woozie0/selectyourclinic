@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { and, desc, eq } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { PRICING_UNLOCKED_MATCH_STATES } from "@syc/shared-types";
 import {
   withDbContext,
   withPublicCatalogDbContext,
@@ -11,16 +13,35 @@ import {
   clinicMembers,
   clinics,
   clinicTreatments,
+  matches,
   treatments,
   users,
   userTotpSecrets,
 } from "../../db/schema.js";
+import { getValkey } from "../../infra/valkey.js";
+import type { EdDsaJwtService } from "../../security/auth/jwt.js";
 import { NotFoundError } from "../../security/errors.js";
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { resolvePublicMediaUrl } from "../../storage/public-media-url.js";
 import { writeAuditLog } from "../audit/audit.service.js";
 
 const PublicTreatmentOfferingSchema = z.object({
+  treatmentId: z.string().uuid(),
+  treatmentSlug: z.string(),
+  treatmentName: z.string(),
+  category: z.string(),
+  pricingLocked: z.boolean(),
+  priceMinEur: z.number().int().optional(),
+  priceMaxEur: z.number().int().optional(),
+  stayDaysMin: z.number().int(),
+  stayDaysMax: z.number().int(),
+  visitsCount: z.number().int(),
+  remoteAftercareIncluded: z.boolean(),
+  priceConfirmedByClinicDisclaimer: z.string(),
+});
+
+const ClinicPortalTreatmentOfferingSchema = z.object({
+  id: z.string().uuid(),
   treatmentId: z.string().uuid(),
   treatmentSlug: z.string(),
   treatmentName: z.string(),
@@ -32,6 +53,7 @@ const PublicTreatmentOfferingSchema = z.object({
   visitsCount: z.number().int(),
   remoteAftercareIncluded: z.boolean(),
   priceConfirmedByClinicDisclaimer: z.string(),
+  isActive: z.boolean(),
 });
 
 const PublicClinicSummarySchema = z.object({
@@ -45,6 +67,7 @@ const PublicClinicSummarySchema = z.object({
   aftercarePolicy: z.string(),
   logoUrl: z.string().nullable(),
   logoSurfaceTone: z.enum(["LIGHT", "DARK"]),
+  pricingLocked: z.boolean(),
   treatments: z.array(PublicTreatmentOfferingSchema),
 });
 
@@ -76,21 +99,59 @@ const ClinicKnowledgeEntrySchema = z.object({
   updatedAt: z.string(),
 });
 
-export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
+async function resolveUnlockedClinicIdsForRequest(
+  request: FastifyRequest,
+  jwtService?: EdDsaJwtService,
+): Promise<Set<string>> {
+  if (!jwtService) return new Set();
+  const auth = request.headers.authorization;
+  if (!auth || !auth.startsWith("Bearer ")) return new Set();
+  const token = auth.slice("Bearer ".length).trim();
+  if (!token) return new Set();
+
+  try {
+    const claims = await jwtService.verifyAccessToken(token);
+    if (claims.role !== "PATIENT") return new Set();
+    const isRevoked = await getValkey().get(`session:revoked:${claims.sid}`);
+    if (isRevoked !== null) return new Set();
+
+    return await withDbContext(
+      { userId: claims.sub, role: "PATIENT" },
+      async (tx) => {
+        const rows = await tx
+          .select({ clinicId: matches.clinicId })
+          .from(matches)
+          .where(inArray(matches.state, [...PRICING_UNLOCKED_MATCH_STATES]));
+        return new Set(rows.map((r) => r.clinicId));
+      },
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function createPublicClinicsRoutes(
+  jwtService?: EdDsaJwtService,
+): FastifyPluginAsyncZod {
   return async (app) => {
-    // GET /api/v1/clinics (VERIFIED clinics only, zero B2B internal/ledger fields)
+    // GET /api/v1/clinics (VERIFIED clinics only, prices locked unless officially matched)
     app.get(
       "/",
       {
         schema: {
           tags: ["Clinics (Public)"],
-          summary: "List verified clinics with transparent treatment pricing",
+          summary:
+            "List verified clinics (pricing locked before official patient match)",
           response: {
             200: z.object({ items: z.array(PublicClinicSummarySchema) }),
           },
         },
       },
-      async () => {
+      async (request) => {
+        const unlockedClinicIds = await resolveUnlockedClinicIdsForRequest(
+          request,
+          jwtService,
+        );
         const items = await withPublicCatalogDbContext(async (tx) => {
           const verifiedClinics = await tx.select().from(clinics);
           const offerings = await tx
@@ -122,21 +183,34 @@ export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
             return a.name.localeCompare(b.name);
           });
 
-          return sortedClinics.map((c) => ({
-            id: c.id,
-            slug: c.slug,
-            name: c.name,
-            countryCode: c.countryCode,
-            city: c.city,
-            district: c.district,
-            languagesSpoken: c.languagesSpoken,
-            aftercarePolicy: c.aftercarePolicy,
-            logoUrl: resolvePublicMediaUrl(c.logoObjectKey),
-            logoSurfaceTone: c.logoSurfaceTone,
-            treatments: offerings
-              .filter((o) => o.clinicId === c.id)
-              .map(({ clinicId: _cid, ...rest }) => rest),
-          }));
+          return sortedClinics.map((c) => {
+            const pricingLocked = !unlockedClinicIds.has(c.id);
+            return {
+              id: c.id,
+              slug: c.slug,
+              name: c.name,
+              countryCode: c.countryCode,
+              city: c.city,
+              district: c.district,
+              languagesSpoken: c.languagesSpoken,
+              aftercarePolicy: c.aftercarePolicy,
+              logoUrl: resolvePublicMediaUrl(c.logoObjectKey),
+              logoSurfaceTone: c.logoSurfaceTone,
+              pricingLocked,
+              treatments: offerings
+                .filter((o) => o.clinicId === c.id)
+                .map(({ clinicId: _cid, priceMinEur, priceMaxEur, ...rest }) =>
+                  pricingLocked
+                    ? { ...rest, pricingLocked: true }
+                    : {
+                        ...rest,
+                        pricingLocked: false,
+                        priceMinEur,
+                        priceMaxEur,
+                      },
+                ),
+            };
+          });
         });
 
         return { items };
@@ -149,7 +223,8 @@ export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
       {
         schema: {
           tags: ["Clinics (Public)"],
-          summary: "Get verified clinic detail by slug",
+          summary:
+            "Get verified clinic detail by slug (pricing locked before match)",
           params: z.object({ slug: z.string().min(1).max(120) }),
           response: {
             200: PublicClinicSummarySchema.extend({
@@ -164,6 +239,10 @@ export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
         },
       },
       async (request) => {
+        const unlockedClinicIds = await resolveUnlockedClinicIdsForRequest(
+          request,
+          jwtService,
+        );
         return withPublicCatalogDbContext(async (tx) => {
           const [clinic] = await tx
             .select()
@@ -174,6 +253,8 @@ export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
           if (!clinic) {
             throw new NotFoundError("Verified clinic not found");
           }
+
+          const pricingLocked = !unlockedClinicIds.has(clinic.id);
 
           const offerings = await tx
             .select({
@@ -216,7 +297,18 @@ export function createPublicClinicsRoutes(): FastifyPluginAsyncZod {
             aftercarePolicy: clinic.aftercarePolicy,
             logoUrl: resolvePublicMediaUrl(clinic.logoObjectKey),
             logoSurfaceTone: clinic.logoSurfaceTone,
-            treatments: offerings,
+            pricingLocked,
+            treatments: offerings.map(
+              ({ priceMinEur, priceMaxEur, ...rest }) =>
+                pricingLocked
+                  ? { ...rest, pricingLocked: true }
+                  : {
+                      ...rest,
+                      pricingLocked: false,
+                      priceMinEur,
+                      priceMaxEur,
+                    },
+            ),
             accreditations: accrs.map((a) => ({
               authority: a.authority,
               validUntil: a.validUntil.toISOString(),
@@ -377,12 +469,7 @@ export function createClinicPortalRoutes(
           summary: "List own clinic treatment pricing & stay details",
           response: {
             200: z.object({
-              items: z.array(
-                PublicTreatmentOfferingSchema.extend({
-                  id: z.string().uuid(),
-                  isActive: z.boolean(),
-                }),
-              ),
+              items: z.array(ClinicPortalTreatmentOfferingSchema),
             }),
           },
         },
@@ -865,7 +952,7 @@ export function createClinicPortalRoutes(
 
             return memberRows.map((m) => ({
               userId: m.userId,
-              email: m.emailNormalized,
+              email: m.emailNormalized ?? "",
               memberRole: m.memberRole as "CLINIC_ADMIN" | "CLINIC_STAFF",
               isActive: m.isActive,
               mfaEnrolled: Boolean(m.mfaEnabled && m.mfaVerified),

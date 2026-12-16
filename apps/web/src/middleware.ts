@@ -36,10 +36,28 @@ function buildContentSecurityPolicy(nonce: string): string {
   const medicalVaultOrigin = (
     process.env.MEDICAL_VAULT_PUBLIC_ORIGIN ?? ""
   ).trim();
+  const s3PublicRaw = (
+    process.env.S3_PUBLIC_ENDPOINT ??
+    process.env.S3_ENDPOINT ??
+    ""
+  ).trim();
 
   const imgSrc = ["'self'", "data:", "blob:"];
   if (medicalVaultOrigin) {
     imgSrc.push(medicalVaultOrigin);
+  }
+  if (s3PublicRaw) {
+    try {
+      const origin = new URL(s3PublicRaw).origin;
+      if (!imgSrc.includes(origin)) imgSrc.push(origin);
+    } catch {
+      // Ignore malformed origin
+    }
+  }
+  if (!cookieSecure) {
+    for (const devOrigin of ["http://localhost:9000", "http://127.0.0.1:9000"]) {
+      if (!imgSrc.includes(devOrigin)) imgSrc.push(devOrigin);
+    }
   }
 
   const scriptSrc = [
@@ -96,6 +114,23 @@ function applyBaselineSecurityHeaders(
 
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // 0. Canonical 308 permanent redirect: www.selectyourclinic.com -> https://selectyourclinic.com
+  const hostHeader = (
+    request.headers.get("x-forwarded-host") ??
+    request.headers.get("host") ??
+    ""
+  )
+    .toLowerCase()
+    .split(":")[0];
+  if (hostHeader === "www.selectyourclinic.com") {
+    const canonical = new URL(
+      `${pathname}${search}`,
+      "https://selectyourclinic.com",
+    );
+    return NextResponse.redirect(canonical, 308);
+  }
+
   const requestId = resolveRequestId(request);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-request-id", requestId);

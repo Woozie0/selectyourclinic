@@ -1,10 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Camera,
   Compass,
   FolderLock,
   HeartHandshake,
@@ -17,7 +16,6 @@ import { useAuth } from "@/lib/auth-context";
 const NAV_ITEMS = [
   { href: "/discover", label: "Explore", icon: Compass },
   { href: "/matches", label: "Matches", icon: HeartHandshake },
-  { href: "/camera", label: "Dental Cam", icon: Camera },
   { href: "/consultant-chat", label: "Consultant", icon: MessageCircleHeart },
   { href: "/vault", label: "Vault", icon: FolderLock },
 ] as const;
@@ -31,6 +29,22 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const { isAuthenticated, isHydrating } = useAuth();
+  const [modalOpen, setModalOpen] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setModalOpen(document.body.dataset.sycModalOpen === "true");
+    };
+    sync();
+    window.addEventListener("syc:modal-state", sync);
+    return () => window.removeEventListener("syc:modal-state", sync);
+  }, []);
+
+  const isAuthRoute =
+    pathname === "/login" ||
+    pathname === "/register" ||
+    pathname.startsWith("/mfa");
+  const shouldHideBottomNav = hideMobileBottomNav || isAuthRoute || modalOpen;
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F3ECE1] text-[#1D3B2F]">
@@ -106,10 +120,10 @@ export function AppShell({
                   <span>Sign in</span>
                 </Link>
                 <Link
-                  href="/onboarding"
+                  href="/discover"
                   className="hidden sm:inline-flex items-center rounded-full bg-[#1D3B2F] px-4 py-2 text-[14px] font-bold text-[#F3ECE1] hover:bg-[#152D23] min-h-[40px]"
                 >
-                  Start free match
+                  Explorer librement
                 </Link>
               </div>
             )}
@@ -121,14 +135,14 @@ export function AppShell({
       <main
         className={[
           "flex-1 w-full",
-          hideMobileBottomNav ? "" : "pb-24 md:pb-8",
+          shouldHideBottomNav ? "pb-8" : "pb-24 md:pb-8",
         ].join(" ")}
       >
         {children}
       </main>
 
-      {/* Mobile Thumb-Zone Bottom Bar (360px - 767px) */}
-      {!hideMobileBottomNav && (
+      {/* Mobile Thumb-Zone Bottom Bar (360px - 767px) — auto-hidden on auth screens & open modals */}
+      {!shouldHideBottomNav && (
         <nav
           aria-label="Mobile navigation"
           className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-[#FFFDF8]/95 backdrop-blur-sm border-t border-[#1D3B2F]/14 safe-bottom-pad"

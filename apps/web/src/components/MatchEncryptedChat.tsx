@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Lock, Send } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, Lock, Paperclip, Send } from "lucide-react";
+import type { DentalAngle } from "@syc/shared-types";
 import { Button, useToast } from "@/design-system";
+import { SecureChatPhoto } from "@/components/SecureChatPhoto";
+import { ChatCameraModal } from "@/features/dental-camera/ChatCameraModal";
+import { getDentalAngleLabel } from "@/features/dental-camera/protocol";
 import { ApiError, apiRequest } from "@/lib/api-client";
 
 export interface EncryptedChatMessage {
@@ -15,6 +19,8 @@ export interface EncryptedChatMessage {
     | "PATIENT_GUIDE"
     | "PLATFORM_ADMIN";
   body: string;
+  attachedMedicalFileId?: string | null;
+  attachedDentalAngle?: DentalAngle | null;
   createdAt: string;
 }
 
@@ -40,6 +46,9 @@ export function MatchEncryptedChat({
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const isPatientViewer = viewerRole === "PATIENT";
 
   const loadMessages = useCallback(async () => {
     try {
@@ -177,7 +186,14 @@ export function MatchEncryptedChat({
                       : "bg-[#FFFDF8] border border-[#1D3B2F]/12 text-[#1D3B2F]",
                   ].join(" ")}
                 >
-                  {m.body}
+                  <p className="whitespace-pre-wrap">{m.body}</p>
+                  {m.attachedMedicalFileId && isPatientViewer && (
+                    <SecureChatPhoto
+                      fileId={m.attachedMedicalFileId}
+                      angle={m.attachedDentalAngle ?? null}
+                      isOwnMessage={isOwnRole}
+                    />
+                  )}
                 </div>
               </div>
             );
@@ -185,20 +201,107 @@ export function MatchEncryptedChat({
         )}
       </div>
 
-      <form onSubmit={onSend} className="flex flex-col sm:flex-row gap-2">
+      {isPatientViewer && (
+        <input
+          ref={attachInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            try {
+              const form = new FormData();
+              form.append("file", file, file.name);
+              const uploaded = await apiRequest<{ id: string }>(
+                "/api/v1/patients/me/medical-files?dentalAngle=GENERAL&shareWithConsultant=false",
+                { method: "POST", body: form },
+              );
+              const created = await apiRequest<EncryptedChatMessage>(
+                `/api/v1/matches/${matchId}/messages`,
+                {
+                  method: "POST",
+                  body: {
+                    body: `Encrypted attachment: ${file.name}`,
+                    attachedMedicalFileId: uploaded.id,
+                  },
+                },
+              );
+              setMessages((prev) =>
+                prev.some((m) => m.id === created.id) ? prev : [...prev, created],
+              );
+            } catch (err) {
+              pushToast(
+                err instanceof ApiError
+                  ? err.detail
+                  : "Unable to send this file right now.",
+                "error",
+              );
+            }
+          }}
+          className="hidden"
+        />
+      )}
+
+      <form onSubmit={onSend} noValidate className="flex items-center gap-2">
+        {isPatientViewer && (
+          <>
+            <button
+              type="button"
+              onClick={() => attachInputRef.current?.click()}
+              aria-label="Attach photo or X-ray"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#3F594E] hover:bg-[#F3ECE1] transition cursor-pointer"
+            >
+              <Paperclip className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              aria-label="Open camera in chat"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#1D3B2F] hover:bg-[#F3ECE1] hover:text-[#A4522C] transition cursor-pointer"
+            >
+              <Camera className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </>
+        )}
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
           maxLength={4000}
-          className="flex-1 min-h-[44px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3.5 text-[14px] text-[#1D3B2F] placeholder:text-[#3F594E]/60"
+          className="flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3.5 text-[14px] text-[#1D3B2F] placeholder:text-[#3F594E]/60"
         />
         <Button type="submit" size="md" loading={sending} disabled={!draft.trim()}>
           <Send className="h-4 w-4" aria-hidden="true" />
           <span>Send</span>
         </Button>
       </form>
+
+      {isPatientViewer && (
+        <ChatCameraModal
+          open={cameraOpen}
+          onClose={() => setCameraOpen(false)}
+          shareWithConsultant={false}
+          onPhotosUploaded={async (photos) => {
+            for (const p of photos) {
+              const created = await apiRequest<EncryptedChatMessage>(
+                `/api/v1/matches/${matchId}/messages`,
+                {
+                  method: "POST",
+                  body: {
+                    body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
+                    attachedMedicalFileId: p.fileId,
+                  },
+                },
+              );
+              setMessages((prev) =>
+                prev.some((m) => m.id === created.id) ? prev : [...prev, created],
+              );
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -153,6 +153,7 @@ export async function searchGroundedClinics(
     rawMessage: string;
     locale: "en" | "fr";
     limit?: number;
+    unlockedClinicIds?: ReadonlySet<string>;
   },
 ): Promise<{
   clinics: ConciergeClinicCard[];
@@ -404,6 +405,8 @@ export async function searchGroundedClinics(
       new Map(extraReasons.map((r) => [r.code, r])).values(),
     ).slice(0, 4);
 
+    const pricingLocked = !(params.unlockedClinicIds?.has(c.id) ?? false);
+
     ranked.push({
       rankingScore,
       card: {
@@ -424,17 +427,30 @@ export async function searchGroundedClinics(
         accreditations: clinicAccrs,
         highlights: clinicKnowledge.map((k) => k.title).slice(0, 2),
         fitReasons: dedupReasons,
-        indicativeRange: {
-          treatmentName: primaryOffering.treatmentName,
-          priceMinEur: primaryOffering.priceMinEur,
-          priceMaxEur: primaryOffering.priceMaxEur,
-          stayDaysMin: primaryOffering.stayDaysMin,
-          stayDaysMax: primaryOffering.stayDaysMax,
-          visitsCount: primaryOffering.visitsCount,
-          remoteAftercareIncluded: primaryOffering.remoteAftercareIncluded,
-          priceConfirmedByClinicDisclaimer:
-            primaryOffering.priceConfirmedByClinicDisclaimer,
-        },
+        pricingLocked,
+        indicativeRange: pricingLocked
+          ? {
+              treatmentName: primaryOffering.treatmentName,
+              pricingLocked: true,
+              stayDaysMin: primaryOffering.stayDaysMin,
+              stayDaysMax: primaryOffering.stayDaysMax,
+              visitsCount: primaryOffering.visitsCount,
+              remoteAftercareIncluded: primaryOffering.remoteAftercareIncluded,
+              priceConfirmedByClinicDisclaimer:
+                primaryOffering.priceConfirmedByClinicDisclaimer,
+            }
+          : {
+              treatmentName: primaryOffering.treatmentName,
+              pricingLocked: false,
+              priceMinEur: primaryOffering.priceMinEur,
+              priceMaxEur: primaryOffering.priceMaxEur,
+              stayDaysMin: primaryOffering.stayDaysMin,
+              stayDaysMax: primaryOffering.stayDaysMax,
+              visitsCount: primaryOffering.visitsCount,
+              remoteAftercareIncluded: primaryOffering.remoteAftercareIncluded,
+              priceConfirmedByClinicDisclaimer:
+                primaryOffering.priceConfirmedByClinicDisclaimer,
+            },
       },
     });
   }

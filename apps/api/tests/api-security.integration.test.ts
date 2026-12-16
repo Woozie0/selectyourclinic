@@ -131,7 +131,7 @@ describe("Phase 3 — Fastify v5 API, EdDSA Auth, Rotating Refresh, TOTP 2FA, Va
         password,
         firstName: "Sophie",
         lastName: "Laurent",
-        phone: "+33600112233",
+        phone: `+336${String(Math.floor(10000000 + Math.random() * 89999999))}`,
         preferredLocale: "fr",
         countryCode: "FR",
       },
@@ -279,7 +279,13 @@ describe("Phase 3 — Fastify v5 API, EdDSA Auth, Rotating Refresh, TOTP 2FA, Va
       method: "POST",
       url: "/api/v1/auth/register-patient",
       remoteAddress: "10.10.2.1",
-      payload: { email, password, firstName: "Lea", lastName: "Martin" },
+      payload: {
+        email,
+        password,
+        firstName: "Lea",
+        lastName: "Martin",
+        phone: `+336${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+      },
     });
     expect(regRes.statusCode).toBe(201);
     const regUserId = regRes.json().user.id as string;
@@ -733,7 +739,13 @@ describe("Phase 3 — Fastify v5 API, EdDSA Auth, Rotating Refresh, TOTP 2FA, Va
       method: "POST",
       url: "/api/v1/auth/register-patient",
       remoteAddress: "10.10.6.1",
-      payload: { email, password, firstName: "Hans", lastName: "Becker" },
+      payload: {
+        email,
+        password,
+        firstName: "Hans",
+        lastName: "Becker",
+        phone: `+4917${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+      },
     });
     expect(regRes.statusCode).toBe(201);
     const userId = regRes.json().user.id as string;

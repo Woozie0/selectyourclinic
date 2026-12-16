@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   motion,
   useMotionValue,
@@ -12,15 +13,14 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
-  Compass,
   Info,
+  Lock,
   MapPin,
   RotateCcw,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { ConciergeWorkspace } from "@/components/ConciergeWorkspace";
-import { RequirePatientAuth } from "@/components/RequirePatientAuth";
+import { PatientAuthForm } from "@/components/PatientAuthForm";
 import {
   Badge,
   BottomSheet,
@@ -28,10 +28,12 @@ import {
   Card,
   ClinicLogo,
   EmptyState,
+  Modal,
   Skeleton,
   useToast,
 } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
 
 interface MatchItem {
   id: string;
@@ -47,9 +49,13 @@ interface MatchItem {
   isFeaturedPartner: boolean;
   fitReasons: Array<{ code: string; label: string }>;
   state: string;
+  pricingLocked: boolean;
+  languagesSpoken?: string[];
+  aftercarePolicy?: string;
   indicativeRange: {
-    priceMinEur: number;
-    priceMaxEur: number;
+    pricingLocked: boolean;
+    priceMinEur?: number;
+    priceMaxEur?: number;
     stayDaysMin: number;
     stayDaysMax: number;
     visitsCount: number;
@@ -58,13 +64,86 @@ interface MatchItem {
   } | null;
 }
 
+interface PublicCatalogClinic {
+  id: string;
+  slug: string;
+  name: string;
+  city: string;
+  district: string;
+  languagesSpoken: string[];
+  aftercarePolicy: string;
+  logoUrl: string | null;
+  logoSurfaceTone: "LIGHT" | "DARK";
+  pricingLocked: boolean;
+  treatments: Array<{
+    treatmentName: string;
+    stayDaysMin: number;
+    stayDaysMax: number;
+    visitsCount: number;
+    remoteAftercareIncluded: boolean;
+    priceConfirmedByClinicDisclaimer: string;
+  }>;
+}
+
+function mapPublicClinicToCard(c: PublicCatalogClinic): MatchItem {
+  const primary = c.treatments[0] ?? null;
+  const reasons: Array<{ code: string; label: string }> = [];
+  if (primary) {
+    reasons.push({
+      code: "TREATMENT",
+      label: `Verified protocol · ${primary.treatmentName}`,
+    });
+    if (primary.remoteAftercareIncluded) {
+      reasons.push({
+        code: "REMOTE_AFTERCARE",
+        label: "Remote post-op aftercare included",
+      });
+    }
+  }
+  if (c.languagesSpoken.length > 0) {
+    reasons.push({
+      code: "LANGUAGES",
+      label: `Multilingual team (${c.languagesSpoken.map((l) => l.toUpperCase()).join(", ")})`,
+    });
+  }
+  return {
+    id: `guest-${c.id}`,
+    clinicId: c.id,
+    clinicSlug: c.slug,
+    clinicName: c.name,
+    logoUrl: c.logoUrl,
+    logoSurfaceTone: c.logoSurfaceTone,
+    city: c.city,
+    district: c.district,
+    suitabilityScore: 90,
+    visibilityBoostApplied: false,
+    isFeaturedPartner: false,
+    fitReasons: reasons.slice(0, 3),
+    state: "DISCOVERED",
+    pricingLocked: true,
+    languagesSpoken: c.languagesSpoken,
+    aftercarePolicy: c.aftercarePolicy,
+    indicativeRange: primary
+      ? {
+          pricingLocked: true,
+          stayDaysMin: primary.stayDaysMin,
+          stayDaysMax: primary.stayDaysMax,
+          visitsCount: primary.visitsCount,
+          remoteAftercareIncluded: primary.remoteAftercareIncluded,
+          priceConfirmedByClinicDisclaimer:
+            primary.priceConfirmedByClinicDisclaimer,
+        }
+      : null,
+  };
+}
+
 function ClinicDossierPanel({ clinic }: { clinic: MatchItem }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="verified">Verified clinic</Badge>
         {clinic.isFeaturedPartner && (
-          <Badge tone="featured">Featured Partner</Badge>
+          <Badge tone="featured">Featured partner</Badge>
         )}
         {clinic.indicativeRange?.remoteAftercareIncluded && (
           <Badge tone="aftercare">Remote aftercare</Badge>
@@ -91,20 +170,17 @@ function ClinicDossierPanel({ clinic }: { clinic: MatchItem }) {
             </p>
           </div>
         </div>
+      </div>
 
-        {clinic.indicativeRange && (
-          <div className="text-right shrink-0">
-            <span className="block text-[12px] text-[#3F594E]">
-              indicative from
-            </span>
-            <span className="tabular-price text-[28px] font-extrabold text-[#1D3B2F]">
-              €{clinic.indicativeRange.priceMinEur.toLocaleString("en-US")}
-            </span>
-            <span className="block text-[13px] text-[#3F594E] tabular-price">
-              up to €{clinic.indicativeRange.priceMaxEur.toLocaleString("en-US")}
-            </span>
-          </div>
-        )}
+      {/* Pricing Lock Banner (zero prices shown before official Match) */}
+      <div className="rounded-2xl border border-[#C4693F]/28 bg-[#F3ECE1] p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[#A4522C]">
+          <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Pricing unlocked after match</span>
+        </div>
+        <span className="text-[12px] text-[#3F594E] hidden sm:inline">
+          100% free · No commitment
+        </span>
       </div>
 
       {clinic.indicativeRange && (
@@ -126,9 +202,11 @@ function ClinicDossierPanel({ clinic }: { clinic: MatchItem }) {
               {clinic.indicativeRange.visitsCount} visits
             </strong>
           </div>
-          <p className="col-span-2 text-[13px] text-[#3F594E] pt-1 border-t border-[#1D3B2F]/10">
-            Final price confirmed directly by clinic.
-          </p>
+          {clinic.aftercarePolicy && (
+            <p className="col-span-2 text-[13px] text-[#3F594E] pt-1 border-t border-[#1D3B2F]/10">
+              {clinic.aftercarePolicy}
+            </p>
+          )}
         </div>
       )}
 
@@ -197,7 +275,6 @@ function SwipeableDeckCard({
         bestFitBadge
         className="p-6 md:p-8 min-h-[370px] flex flex-col justify-between gap-6 shadow-sm"
       >
-        {/* Swipe Visual Indicators */}
         <motion.span
           style={{ opacity: matchOpacity }}
           className="pointer-events-none absolute top-5 left-5 rounded-full bg-[#1D3B2F] px-3 py-1 text-[13px] font-bold text-[#F3ECE1]"
@@ -212,41 +289,32 @@ function SwipeableDeckCard({
         </motion.span>
 
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#A4522C]">
               <span className="h-2.5 w-2.5 rounded-full bg-[#C4693F] shrink-0" />
-              Best fit for your answers · {clinic.suitabilityScore}%
+              Best fit · {clinic.suitabilityScore}%
             </span>
-            {clinic.isFeaturedPartner && (
-              <Badge tone="featured">Featured Partner</Badge>
-            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-2.5 py-1 text-[12px] font-semibold text-[#A4522C]">
+              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>Pricing unlocked after match</span>
+            </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <ClinicLogo
-                logoUrl={clinic.logoUrl}
-                logoSurfaceTone={clinic.logoSurfaceTone}
-                clinicName={clinic.clinicName}
-                size="md"
-              />
-              <div className="min-w-0">
-                <h2 className="text-[22px] md:text-[26px] font-semibold leading-tight text-[#1D3B2F]">
-                  {clinic.clinicName}
-                </h2>
-                <p className="text-[15px] text-[#3F594E] mt-0.5">
-                  {clinic.district}, {clinic.city}
-                </p>
-              </div>
+          <div className="flex items-center gap-3.5 min-w-0">
+            <ClinicLogo
+              logoUrl={clinic.logoUrl}
+              logoSurfaceTone={clinic.logoSurfaceTone}
+              clinicName={clinic.clinicName}
+              size="md"
+            />
+            <div className="min-w-0">
+              <h2 className="text-[22px] md:text-[26px] font-semibold leading-tight text-[#1D3B2F]">
+                {clinic.clinicName}
+              </h2>
+              <p className="text-[15px] text-[#3F594E] mt-0.5">
+                {clinic.district}, {clinic.city}
+              </p>
             </div>
-            {clinic.indicativeRange && (
-              <div className="text-left sm:text-right shrink-0">
-                <span className="block text-[12px] text-[#3F594E]">from</span>
-                <span className="tabular-price text-[30px] font-extrabold text-[#1D3B2F]">
-                  €{clinic.indicativeRange.priceMinEur.toLocaleString("en-US")}
-                </span>
-              </div>
-            )}
           </div>
 
           {clinic.indicativeRange && (
@@ -255,7 +323,7 @@ function SwipeableDeckCard({
               {clinic.indicativeRange.stayDaysMax} days ·{" "}
               {clinic.indicativeRange.visitsCount} visits
               {clinic.indicativeRange.remoteAftercareIncluded
-                ? " · Remote check-ups at home"
+                ? " · Remote aftercare included"
                 : ""}
             </p>
           )}
@@ -280,10 +348,10 @@ function SwipeableDeckCard({
           <button
             type="button"
             onClick={onOpenSheet}
-            className="md:hidden inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#A4522C] underline underline-offset-4 pt-1 cursor-pointer"
+            className="lg:hidden inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#A4522C] underline underline-offset-4 pt-1 cursor-pointer"
           >
             <Info className="h-4 w-4" aria-hidden="true" />
-            View full transparent dossier
+            Voir le dossier complet
           </button>
         </div>
       </Card>
@@ -292,43 +360,70 @@ function SwipeableDeckCard({
 }
 
 function DiscoverWorkspace() {
+  const router = useRouter();
+  const { isAuthenticated, isHydrating, user } = useAuth();
   const { pushToast } = useToast();
+
   const [items, setItems] = useState<MatchItem[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [needsQuiz, setNeedsQuiz] = useState(false);
   const [guideRecommended, setGuideRecommended] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [history, setHistory] = useState<MatchItem[]>([]);
 
+  // Triggered ONLY when an anonymous visitor clicks Match or Save
+  const [pendingGuestIntent, setPendingGuestIntent] = useState<{
+    clinic: MatchItem;
+    action: "SAVED" | "MATCHED";
+  } | null>(null);
+
+  const loadPublicFallbackDeck = useCallback(async () => {
+    const res = await apiRequest<{ items: PublicCatalogClinic[] }>(
+      "/api/v1/clinics/",
+      { auth: false, retryOnUnauthorized: false },
+    );
+    setItems(res.items.map(mapPublicClinicToCard));
+    setActiveIdx(0);
+    setGuideRecommended(false);
+  }, []);
+
   const loadMatches = useCallback(async () => {
+    if (isHydrating) return;
     setLoading(true);
-    setNeedsQuiz(false);
     try {
-      const res = await apiRequest<{
-        guideRecommended: boolean;
-        items: MatchItem[];
-      }>("/api/v1/matches/discover", {
-        method: "POST",
-        body: { limit: 20 },
-      });
-      const deck = res.items.filter(
-        (m) => m.state === "DISCOVERED" || m.state === "SAVED",
-      );
-      setItems(deck);
-      setActiveIdx(0);
-      setGuideRecommended(res.guideRecommended);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        setNeedsQuiz(true);
-      } else {
-        pushToast("Unable to load your clinic matches.", "error");
+      if (isAuthenticated && user?.role === "PATIENT") {
+        const quals = await apiRequest<{ items: Array<{ id: string }> }>(
+          "/api/v1/patients/me/qualifications",
+        );
+        if (quals.items.length === 0) {
+          await loadPublicFallbackDeck();
+          return;
+        }
+        const res = await apiRequest<{
+          guideRecommended: boolean;
+          items: MatchItem[];
+        }>("/api/v1/matches/discover", {
+          method: "POST",
+          body: { limit: 20 },
+        });
+        const deck = res.items.filter(
+          (m) => m.state === "DISCOVERED" || m.state === "SAVED",
+        );
+        setItems(deck);
+        setActiveIdx(0);
+        setGuideRecommended(res.guideRecommended);
+        return;
       }
+
+      // Guest exploration: 100% open, zero login wall!
+      await loadPublicFallbackDeck();
+    } catch {
+      pushToast("Unable to load clinics right now.", "error");
     } finally {
       setLoading(false);
     }
-  }, [pushToast]);
+  }, [isHydrating, isAuthenticated, user?.role, loadPublicFallbackDeck, pushToast]);
 
   useEffect(() => {
     void loadMatches();
@@ -336,11 +431,93 @@ function DiscoverWorkspace() {
 
   const currentClinic = items[activeIdx] ?? null;
 
+  const executeMatchActionForClinicId = useCallback(
+    async (clinicId: string, clinicName: string, action: "SAVED" | "MATCHED") => {
+      // Ensure qualification exists cleanly (zero 404 network errors) before /matches/discover
+      const quals = await apiRequest<{ items: Array<{ id: string }> }>(
+        "/api/v1/patients/me/qualifications",
+      );
+      if (quals.items.length === 0) {
+        await apiRequest("/api/v1/patients/me/qualifications", {
+          method: "POST",
+          body: {
+            step1TreatmentIntent: "NOT_SURE_YET",
+            step2Priorities: ["TRANSPARENT_PRICING", "REMOTE_AFTERCARE"],
+            step3BudgetEurMax: null,
+            step3PreferredTimeline: "EXPLORING",
+          },
+        });
+      }
+
+      const discoverRes = await apiRequest<{ items: MatchItem[] }>(
+        "/api/v1/matches/discover",
+        { method: "POST", body: { limit: 50 } },
+      );
+
+      const targetMatch = discoverRes.items.find(
+        (m) => m.clinicId === clinicId,
+      );
+      if (!targetMatch) {
+        throw new Error("Clinic not found in your selection.");
+      }
+
+      await apiRequest(`/api/v1/matches/${targetMatch.id}/action`, {
+        method: "POST",
+        body: { action },
+      });
+
+      if (action === "MATCHED") {
+        pushToast(
+          `Matched with ${clinicName} — pricing is now unlocked.`,
+          "success",
+        );
+        router.push(`/matches/${targetMatch.id}`);
+      } else {
+        pushToast(`${clinicName} saved to your shortlist.`, "success");
+        await loadMatches();
+      }
+    },
+    [pushToast, router, loadMatches],
+  );
+
   const handleAction = useCallback(
     async (action: "PASSED" | "SAVED" | "MATCHED") => {
       if (!currentClinic || busyAction) return;
+
+      // Guest browsing: PASS advances locally with zero interruption; MATCH/SAVE opens smooth quick auth modal
+      if (!isAuthenticated || user?.role !== "PATIENT") {
+        if (action === "PASSED") {
+          setHistory((prev) => [...prev, currentClinic]);
+          setItems((prev) =>
+            prev.filter((item) => item.id !== currentClinic.id),
+          );
+          setSheetOpen(false);
+          return;
+        }
+        setSheetOpen(false);
+        setPendingGuestIntent({ clinic: currentClinic, action });
+        return;
+      }
+
       setBusyAction(true);
       try {
+        if (currentClinic.id.startsWith("guest-")) {
+          if (action === "PASSED") {
+            setHistory((prev) => [...prev, currentClinic]);
+            setItems((prev) =>
+              prev.filter((item) => item.id !== currentClinic.id),
+            );
+            setSheetOpen(false);
+            return;
+          }
+          await executeMatchActionForClinicId(
+            currentClinic.clinicId,
+            currentClinic.clinicName,
+            action,
+          );
+          return;
+        }
+
         await apiRequest(`/api/v1/matches/${currentClinic.id}/action`, {
           method: "POST",
           body: { action },
@@ -350,27 +527,44 @@ function DiscoverWorkspace() {
         setSheetOpen(false);
         if (action === "MATCHED") {
           pushToast(
-            `Matched with ${currentClinic.clinicName}. You can now message them.`,
+            `Matched with ${currentClinic.clinicName} — pricing is unlocked in My Matches.`,
             "success",
           );
         } else if (action === "SAVED") {
-          pushToast(`Saved ${currentClinic.clinicName} to compare.`, "info");
+          pushToast(`${currentClinic.clinicName} saved.`, "info");
         }
       } catch (err) {
         pushToast(
-          err instanceof ApiError ? err.detail : "Action could not be saved.",
+          err instanceof ApiError
+            ? err.detail
+            : "Unable to save this action.",
           "error",
         );
       } finally {
         setBusyAction(false);
       }
     },
-    [currentClinic, busyAction, pushToast],
+    [
+      currentClinic,
+      busyAction,
+      isAuthenticated,
+      user?.role,
+      executeMatchActionForClinicId,
+      pushToast,
+    ],
   );
 
   const handleUndo = useCallback(async () => {
     const last = history[history.length - 1];
     if (!last || busyAction) return;
+
+    if (!isAuthenticated || last.id.startsWith("guest-")) {
+      setHistory((prev) => prev.slice(0, -1));
+      setItems((prev) => [last, ...prev]);
+      setActiveIdx(0);
+      return;
+    }
+
     setBusyAction(true);
     try {
       await apiRequest(`/api/v1/matches/${last.id}/action`, {
@@ -380,21 +574,21 @@ function DiscoverWorkspace() {
       setHistory((prev) => prev.slice(0, -1));
       setItems((prev) => [last, ...prev]);
       setActiveIdx(0);
-      pushToast(`Restored ${last.clinicName}.`, "info");
+      pushToast(`${last.clinicName} restored.`, "info");
     } catch (err) {
       pushToast(
-        err instanceof ApiError ? err.detail : "Cannot undo this transition.",
+        err instanceof ApiError ? err.detail : "Unable to undo.",
         "error",
       );
     } finally {
       setBusyAction(false);
     }
-  }, [history, busyAction, pushToast]);
+  }, [history, busyAction, isAuthenticated, pushToast]);
 
-  // Desktop keyboard shortcuts: Left=Pass, Right=Match, S=Save, Up/Down=Browse
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
+        pendingGuestIntent ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
       ) {
@@ -419,7 +613,7 @@ function DiscoverWorkspace() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleAction, items.length]);
+  }, [handleAction, items.length, pendingGuestIntent]);
 
   if (loading) {
     return (
@@ -430,29 +624,21 @@ function DiscoverWorkspace() {
     );
   }
 
-  if (needsQuiz) {
-    return (
-      <div className="mx-auto max-w-[1280px] px-4 md:px-8 py-8 space-y-8">
-        <ConciergeWorkspace />
-      </div>
-    );
-  }
-
   if (!currentClinic) {
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
         <EmptyState
           icon={<Check className="h-6 w-6" />}
-          title="You have reviewed all current matches"
-          description="Compare your saved clinics side by side, message your matched clinics, or update your qualification preferences."
+          title="You have browsed all verified clinics"
+          description="Open your matches to view unlocked pricing, or reload the catalog to keep exploring."
           action={
             <div className="flex flex-col sm:flex-row gap-3">
+              <Button size="lg" onClick={() => void loadMatches()}>
+                Reload catalog
+              </Button>
               <Link href="/matches">
-                <Button size="lg">Go to My Matches</Button>
-              </Link>
-              <Link href="/onboarding">
                 <Button variant="secondary" size="lg">
-                  Retake qualification
+                  View my matches
                 </Button>
               </Link>
             </div>
@@ -467,13 +653,13 @@ function DiscoverWorkspace() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-[28px] md:text-[34px] font-semibold leading-tight text-[#1D3B2F]">
-            Get{" "}
+            Explore{" "}
             <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-            personal match<span className="text-[#C4693F]">.</span>
+            verified clinics<span className="text-[#C4693F]">.</span>
           </h1>
           <p className="text-[15px] text-[#3F594E]">
-            {items.length} clinic{items.length > 1 ? "s" : ""} remaining · Drag
-            card or use buttons
+            {items.length} clinic{items.length > 1 ? "s" : ""} to explore ·
+            Browse freely, pricing unlocks after match
           </p>
         </div>
 
@@ -481,7 +667,7 @@ function DiscoverWorkspace() {
           {guideRecommended && (
             <Link href="/guide">
               <Button variant="secondary" size="md">
-                Ask a Patient Guide
+                Talk to a Patient Guide
               </Button>
             </Link>
           )}
@@ -501,7 +687,6 @@ function DiscoverWorkspace() {
 
       {/* Dual-Layout Split Stage */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Swipeable Card + Action Bar */}
         <div className="lg:col-span-6 space-y-5">
           <SwipeableDeckCard
             clinic={currentClinic}
@@ -515,8 +700,8 @@ function DiscoverWorkspace() {
               size="lg"
               disabled={busyAction}
               onClick={() => void handleAction("PASSED")}
-              aria-label="Pass clinic"
-              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-6"
+              aria-label="Pass this clinic"
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-5"
             >
               <X className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
               <span>Pass</span>
@@ -526,8 +711,8 @@ function DiscoverWorkspace() {
               size="lg"
               disabled={busyAction}
               onClick={() => void handleAction("SAVED")}
-              aria-label="Save clinic to compare"
-              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-6"
+              aria-label="Save this clinic"
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-5"
             >
               <Bookmark className="h-4 w-4 shrink-0" />
               <span>Save</span>
@@ -537,8 +722,8 @@ function DiscoverWorkspace() {
               size="lg"
               disabled={busyAction}
               onClick={() => void handleAction("MATCHED")}
-              aria-label="Match with clinic"
-              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-6"
+              aria-label="Match and unlock pricing"
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 sm:px-5"
             >
               <Check className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
               <span>Match</span>
@@ -546,9 +731,19 @@ function DiscoverWorkspace() {
           </div>
 
           <p className="hidden lg:block text-[13px] text-[#3F594E] text-center">
-            Keyboard shortcuts: <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">←</kbd> Pass ·{" "}
-            <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">S</kbd> Save ·{" "}
-            <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">→</kbd> Match
+            Keyboard shortcuts:{" "}
+            <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">
+              ←
+            </kbd>{" "}
+            Pass ·{" "}
+            <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">
+              S
+            </kbd>{" "}
+            Save ·{" "}
+            <kbd className="px-1.5 py-0.5 rounded bg-[#FFFDF8] border border-[#1D3B2F]/20">
+              →
+            </kbd>{" "}
+            Match &amp; unlock pricing
           </p>
         </div>
 
@@ -568,6 +763,54 @@ function DiscoverWorkspace() {
       >
         <ClinicDossierPanel clinic={currentClinic} />
       </BottomSheet>
+
+      {/* Phone-First Quick Auth Modal triggered ONLY when guest clicks Match or Save */}
+      <Modal
+        open={Boolean(pendingGuestIntent)}
+        onClose={() => setPendingGuestIntent(null)}
+        title={
+          pendingGuestIntent?.action === "MATCHED"
+            ? `Match with ${pendingGuestIntent.clinic.clinicName}`
+            : `Save ${pendingGuestIntent?.clinic.clinicName ?? "this clinic"}`
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-[15px] leading-relaxed text-[#3F594E]">
+            Your selection is ready — create your access in 15 seconds to match
+            and unlock pricing.
+          </p>
+
+          <PatientAuthForm
+            initialMode="register"
+            allowModeSwitch
+            submitRegisterLabel={
+              pendingGuestIntent?.action === "MATCHED"
+                ? "Create access & unlock pricing"
+                : "Create access & save"
+            }
+            submitLoginLabel="Sign in & continue"
+            onSuccess={async () => {
+              if (!pendingGuestIntent) return;
+              const intent = pendingGuestIntent;
+              setPendingGuestIntent(null);
+              try {
+                await executeMatchActionForClinicId(
+                  intent.clinic.clinicId,
+                  intent.clinic.clinicName,
+                  intent.action,
+                );
+              } catch (err) {
+                pushToast(
+                  err instanceof ApiError
+                    ? err.detail
+                    : "Unable to complete match right now.",
+                  "error",
+                );
+              }
+            }}
+          />
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -575,12 +818,7 @@ function DiscoverWorkspace() {
 export default function DiscoverPage() {
   return (
     <AppShell>
-      <RequirePatientAuth
-        heading="Sign in to view your clinic matches"
-        description="Your matches are generated privately from your answers and remain 100% free."
-      >
-        <DiscoverWorkspace />
-      </RequirePatientAuth>
+      <DiscoverWorkspace />
     </AppShell>
   );
 }

@@ -1,23 +1,22 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Camera,
   ExternalLink,
-  Image as ImageIcon,
-  Lock,
   MessageCircle,
+  Paperclip,
   Phone,
   Send,
   ShieldCheck,
-  X,
 } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
 import { AppShell } from "@/components/AppShell";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
+import { SecureChatPhoto } from "@/components/SecureChatPhoto";
 import { Badge, Button, Card, Skeleton, useToast } from "@/design-system";
-import { DentalCameraStudio } from "@/features/dental-camera/DentalCameraStudio";
+import { ChatCameraModal } from "@/features/dental-camera/ChatCameraModal";
 import { getDentalAngleLabel } from "@/features/dental-camera/protocol";
 import { ApiError, apiRequest } from "@/lib/api-client";
 
@@ -55,21 +54,39 @@ export default function ConsultantChatPage() {
   return (
     <AppShell>
       <RequirePatientAuth>
-        <ConsultantChatWorkspace />
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-5xl px-4 py-8 space-y-4">
+              <Skeleton className="h-10 w-64" />
+              <Skeleton className="h-[460px] w-full rounded-3xl" />
+            </div>
+          }
+        >
+          <ConsultantChatWorkspace />
+        </Suspense>
       </RequirePatientAuth>
     </AppShell>
   );
 }
 
 function ConsultantChatWorkspace() {
+  const searchParams = useSearchParams();
   const { pushToast } = useToast();
   const [thread, setThread] = useState<ConsultantThreadResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [messageText, setMessageText] = useState("");
   const [sending, setSending] = useState(false);
+  const [attachingFile, setAttachingFile] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [sseConnected, setSseConnected] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get("openCamera") === "1") {
+      setCameraOpen(true);
+    }
+  }, [searchParams]);
 
   const loadThread = useCallback(async () => {
     try {
@@ -155,10 +172,43 @@ function ConsultantChatWorkspace() {
       if (err instanceof ApiError) {
         pushToast(err.detail, "error");
       } else {
-        pushToast("Could not send message right now.", "error");
+        pushToast("Unable to send message right now.", "error");
       }
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleFileAttach(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setAttachingFile(true);
+    try {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const uploaded = await apiRequest<{ id: string; dentalAngle: DentalAngle }>(
+        "/api/v1/patients/me/medical-files?dentalAngle=GENERAL&shareWithConsultant=true",
+        {
+          method: "POST",
+          body: form,
+        },
+      );
+      await sendMessage(undefined, {
+        body: `Encrypted attachment: ${file.name}`,
+        attachedMedicalFileId: uploaded.id,
+      });
+      pushToast("Photo sent encrypted.", "success");
+    } catch (err) {
+      pushToast(
+        err instanceof ApiError
+          ? err.detail
+          : "Unable to send this file.",
+        "error",
+      );
+    } finally {
+      setAttachingFile(false);
     }
   }
 
@@ -169,7 +219,7 @@ function ConsultantChatWorkspace() {
       );
       window.open(url, "_blank", "noopener,noreferrer");
     } catch {
-      pushToast("Unable to generate secure 60s preview URL.", "error");
+      pushToast("Unable to generate 60s secure link.", "error");
     }
   }
 
@@ -196,7 +246,7 @@ function ConsultantChatWorkspace() {
   }
 
   const whatsappUrl = `https://wa.me/${thread.consultant.whatsappDigits}?text=${encodeURIComponent(
-    `Hello SelectYourClinic, my case reference is ${thread.anonymizedCaseCode}. I would like guidance on my dental options.`,
+    `Hello SelectYourClinic, my case reference is ${thread.anonymizedCaseCode}. I would like to discuss my dental clinic options.`,
   )}`;
 
   return (
@@ -205,12 +255,10 @@ function ConsultantChatWorkspace() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Badge tone="encrypted">
-              DEK Encrypted
-            </Badge>
+            <Badge tone="encrypted">DEK Encrypted</Badge>
             <span className="text-[12px] font-semibold text-[#3F594E]">
               Case {thread.anonymizedCaseCode} ·{" "}
-              {sseConnected ? "Live connected" : "Synced"}
+              {sseConnected ? "Live" : "Synced"}
             </span>
           </div>
           <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F] leading-tight">
@@ -218,8 +266,8 @@ function ConsultantChatWorkspace() {
             <span className="text-[#C4693F]">.</span>
           </h1>
           <p className="text-[14px] text-[#3F594E]">
-            Free multilingual guidance ({thread.consultant.languages.join(" / ").toUpperCase()}).
-            Ask anything or share your 6-angle dental photos securely.
+            Free human guidance ({thread.consultant.languages.join(" / ").toUpperCase()}).
+            Ask questions or take a photo directly from the message bar below.
           </p>
         </div>
 
@@ -241,41 +289,10 @@ function ConsultantChatWorkspace() {
             className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[#1D3B2F]/25 bg-[#FFFDF8] px-4 py-2 text-[14px] font-semibold text-[#1D3B2F] hover:border-[#1D3B2F] transition"
           >
             <Phone className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
-            Call Consultant
+            Call
           </a>
         </div>
       </div>
-
-      {/* Inline Guided Dental Camera Drawer */}
-      {cameraOpen && (
-        <Card surface="warm-white" className="p-4 md:p-6 space-y-4 border-[#C4693F]/40">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
-              Capture & attach guided dental photos
-            </h2>
-            <button
-              type="button"
-              onClick={() => setCameraOpen(false)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#1D3B2F]/15 text-[#1D3B2F] hover:bg-[#F3ECE1]"
-              aria-label="Close dental camera"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <DentalCameraStudio
-            defaultShareWithConsultant
-            onFinish={async (records) => {
-              for (const rec of records) {
-                await sendMessage(undefined, {
-                  body: `Shared dental photo: ${getDentalAngleLabel(rec.angle)}`,
-                  attachedMedicalFileId: rec.fileId,
-                });
-              }
-              setCameraOpen(false);
-            }}
-          />
-        </Card>
-      )}
 
       {/* Split Layout: Live Encrypted Chat + Shared Dental Vault Sidebar */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -292,19 +309,10 @@ function ConsultantChatWorkspace() {
                   Start your private conversation
                 </p>
                 <p className="text-[14px] text-[#3F594E]">
-                  Every message is encrypted with your personal patient key. You
-                  can also capture your 6 clinical dental angles so a specialist
-                  can give you a clear, realistic plan.
+                  Every message and photo is encrypted with your personal key.
+                  Tap the camera icon below to capture photos directly inside
+                  the chat.
                 </p>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setCameraOpen(true)}
-                >
-                  <Camera className="h-4 w-4" aria-hidden="true" />
-                  Open 6-Angle Dental Camera
-                </Button>
               </div>
             ) : (
               thread.messages.map((msg) => (
@@ -321,28 +329,14 @@ function ConsultantChatWorkspace() {
                   >
                     <p className="whitespace-pre-wrap">{msg.body}</p>
                     {msg.attachedMedicalFileId && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void openSignedPhoto(msg.attachedMedicalFileId!)
-                        }
-                        className={`mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition ${
-                          msg.isOwnMessage
-                            ? "bg-[#F3ECE1]/15 text-[#F3ECE1] hover:bg-[#F3ECE1]/25"
-                            : "bg-[#FFFDF8] text-[#1D3B2F] border border-[#1D3B2F]/15"
-                        }`}
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {msg.attachedDentalAngle
-                            ? getDentalAngleLabel(msg.attachedDentalAngle)
-                            : "Dental Photo"}{" "}
-                          · View (60s secure link)
-                        </span>
-                      </button>
+                      <SecureChatPhoto
+                        fileId={msg.attachedMedicalFileId}
+                        angle={msg.attachedDentalAngle}
+                        isOwnMessage={msg.isOwnMessage}
+                      />
                     )}
                     <p
-                      className={`mt-1 text-[11px] ${
+                      className={`mt-1.5 text-[11px] ${
                         msg.isOwnMessage
                           ? "text-[#F3ECE1]/65"
                           : "text-[#3F594E]/80"
@@ -361,17 +355,35 @@ function ConsultantChatWorkspace() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Composer */}
+          {/* WhatsApp-Style Composer (Paperclip + Camera + Input + Send) */}
+          <input
+            ref={attachInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            onChange={(e) => void handleFileAttach(e)}
+            className="hidden"
+          />
           <form
             onSubmit={(e) => void sendMessage(e)}
-            className="border-t border-[#1D3B2F]/12 bg-[#FFFDF8] p-3 md:p-4 flex items-center gap-2"
+            noValidate
+            className="border-t border-[#1D3B2F]/12 bg-[#FFFDF8] p-2.5 md:p-3.5 flex items-center gap-1.5 sm:gap-2"
           >
             <button
               type="button"
-              onClick={() => setCameraOpen((o) => !o)}
-              aria-label="Open Guided Dental Camera"
-              title="Guided Dental Camera (6 Angles)"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#1D3B2F]/20 bg-[#F3ECE1]/70 text-[#1D3B2F] hover:border-[#C4693F] hover:text-[#A4522C] transition"
+              onClick={() => attachInputRef.current?.click()}
+              disabled={attachingFile}
+              aria-label="Attach photo or X-ray"
+              data-testid="consultant-chat-attach"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#3F594E] hover:bg-[#F3ECE1] hover:text-[#1D3B2F] transition cursor-pointer disabled:opacity-50"
+            >
+              <Paperclip className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              aria-label="Open camera in chat"
+              data-testid="consultant-chat-camera"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#1D3B2F] hover:bg-[#F3ECE1] hover:text-[#A4522C] transition cursor-pointer"
             >
               <Camera className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -379,9 +391,9 @@ function ConsultantChatWorkspace() {
               type="text"
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
-              placeholder="Write a message to your dental consultant…"
+              placeholder="Write a message…"
               data-testid="consultant-chat-input"
-              className="flex-1 min-h-[44px] rounded-full border border-[#1D3B2F]/20 bg-[#F3ECE1]/45 px-4 text-[15px] text-[#1D3B2F] placeholder:text-[#3F594E]/60 focus:outline-none focus:border-[#1D3B2F]"
+              className="flex-1 min-w-0 min-h-[44px] rounded-full border border-[#1D3B2F]/20 bg-[#F3ECE1]/45 px-4 text-[15px] text-[#1D3B2F] placeholder:text-[#3F594E]/60 focus:outline-none focus:border-[#1D3B2F]"
             />
             <Button
               type="submit"
@@ -396,25 +408,26 @@ function ConsultantChatWorkspace() {
           </form>
         </Card>
 
-        {/* Right Column: Shared Dental Photos & Direct Links */}
+        {/* Right Column: Shared Dental Photos & Direct Line */}
         <div className="lg:col-span-4 space-y-4">
           <Card surface="warm-white" className="p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-[15px] font-semibold text-[#1D3B2F]">
-                Shared Dental Photos
+                Shared photos
               </h2>
-              <Link
-                href="/camera"
-                className="text-[12px] font-semibold text-[#A4522C] hover:underline"
+              <button
+                type="button"
+                onClick={() => setCameraOpen(true)}
+                className="text-[12px] font-semibold text-[#A4522C] hover:underline cursor-pointer"
               >
-                + Capture 6 angles
-              </Link>
+                + Take photo
+              </button>
             </div>
 
             {thread.sharedDentalFiles.length === 0 ? (
               <p className="text-[13px] text-[#3F594E]">
-                No dental photos shared yet. Tap the camera button to capture
-                your 6 guided angles.
+                No photos shared yet. Tap the camera icon in the message bar to
+                capture dental views.
               </p>
             ) : (
               <div className="space-y-2">
@@ -423,7 +436,7 @@ function ConsultantChatWorkspace() {
                     key={file.id}
                     type="button"
                     onClick={() => void openSignedPhoto(file.id)}
-                    className="flex w-full items-center justify-between rounded-xl border border-[#1D3B2F]/12 bg-[#F3ECE1]/50 px-3 py-2.5 text-left hover:border-[#1D3B2F]/35 transition"
+                    className="flex w-full items-center justify-between rounded-xl border border-[#1D3B2F]/12 bg-[#F3ECE1]/50 px-3 py-2.5 text-left hover:border-[#1D3B2F]/35 transition cursor-pointer"
                   >
                     <div>
                       <p className="text-[13px] font-semibold text-[#1D3B2F]">
@@ -443,11 +456,11 @@ function ConsultantChatWorkspace() {
           </Card>
 
           <Card surface="warm-white" className="p-4 space-y-2 text-[13px] text-[#3F594E]">
-            <p className="font-semibold text-[#1D3B2F]">Direct Consultant Line</p>
+            <p className="font-semibold text-[#1D3B2F]">Direct consultant line</p>
             <p className="font-mono text-[#1D3B2F]">{thread.consultant.phoneE164}</p>
             <p>
-              Messages here stay encrypted inside your SelectYourClinic vault.
-              WhatsApp links only carry your anonymized reference{" "}
+              Your messages stay encrypted inside your SelectYourClinic vault.
+              WhatsApp links only share your anonymous reference{" "}
               <span className="font-mono font-semibold text-[#1D3B2F]">
                 {thread.anonymizedCaseCode}
               </span>
@@ -456,6 +469,27 @@ function ConsultantChatWorkspace() {
           </Card>
         </div>
       </div>
+
+      {/* Fullscreen WhatsApp-style Camera Overlay */}
+      <ChatCameraModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        shareWithConsultant
+        onPhotosUploaded={async (photos) => {
+          for (const p of photos) {
+            await sendMessage(undefined, {
+              body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
+              attachedMedicalFileId: p.fileId,
+            });
+          }
+          pushToast(
+            photos.length > 1
+              ? `${photos.length} photos sent in chat.`
+              : "Photo sent in chat.",
+            "success",
+          );
+        }}
+      />
     </div>
   );
 }

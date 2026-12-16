@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
 import {
   CheckCircle2,
   GitCompare,
   HeartHandshake,
+  Lock,
   MessageSquare,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -34,10 +36,12 @@ interface PatientMatchRow {
   isFeaturedPartner: boolean;
   fitReasons: Array<{ code: string; label: string }>;
   state: string;
+  pricingLocked: boolean;
   aftercarePolicy: string;
   indicativeRange: {
-    priceMinEur: number;
-    priceMaxEur: number;
+    pricingLocked: boolean;
+    priceMinEur?: number;
+    priceMaxEur?: number;
     stayDaysMin: number;
     stayDaysMax: number;
     visitsCount: number;
@@ -237,10 +241,15 @@ function MatchesWorkspace() {
                   </div>
 
                   {latestOffer ? (
-                    <div className="rounded-2xl bg-[#DDE6DB]/65 p-4 space-y-1.5">
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="rounded-2xl bg-[#DDE6DB]/65 p-4 space-y-1.5"
+                    >
                       <div className="flex items-center justify-between">
                         <span className="text-[13px] font-bold uppercase tracking-wide text-[#1D3B2F]">
-                          Confirmed Clinic Offer
+                          Confirmed clinic offer
                         </span>
                         <span className="tabular-price text-[20px] font-extrabold text-[#1D3B2F]">
                           €{latestOffer.confirmedPriceEur.toLocaleString("en-US")}
@@ -253,18 +262,35 @@ function MatchesWorkspace() {
                       <p className="text-[14px] text-[#3F594E]">
                         “{latestOffer.clinicMessage}”
                       </p>
-                    </div>
-                  ) : (
-                    m.indicativeRange && (
+                    </motion.div>
+                  ) : m.indicativeRange &&
+                    !m.pricingLocked &&
+                    m.indicativeRange.priceMinEur !== undefined &&
+                    m.indicativeRange.priceMaxEur !== undefined ? (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25 }}
+                      className="rounded-2xl bg-[#F3ECE1] p-3.5 space-y-1"
+                    >
                       <p className="text-[15px] text-[#3F594E]">
-                        Indicative from{" "}
+                        Indicative range{" "}
                         <strong className="tabular-price text-[#1D3B2F]">
-                          €{m.indicativeRange.priceMinEur.toLocaleString("en-US")}
+                          €{m.indicativeRange.priceMinEur.toLocaleString("en-US")} – €
+                          {m.indicativeRange.priceMaxEur.toLocaleString("en-US")}
                         </strong>{" "}
                         · {m.indicativeRange.stayDaysMin}–
                         {m.indicativeRange.stayDaysMax} days
                       </p>
-                    )
+                      <p className="text-[12px] text-[#3F594E]">
+                        Final price confirmed directly by the clinic.
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-3 py-1.5 text-[13px] font-semibold text-[#A4522C]">
+                      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Pricing unlocked after match</span>
+                    </div>
                   )}
                 </div>
 
@@ -275,7 +301,7 @@ function MatchesWorkspace() {
                       onClick={() => void promoteToMatch(m.id)}
                     >
                       <CheckCircle2 className="h-4 w-4 inline mr-1.5" />
-                      Match with clinic
+                      Match &amp; unlock pricing
                     </Button>
                   ) : (
                     <Link href={`/matches/${m.id}`} className="flex-1">

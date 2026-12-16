@@ -130,8 +130,9 @@ export const users = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     role: userRoleEnum("role").notNull(),
-    emailNormalized: text("email_normalized").notNull(),
-    emailBlindIdx: text("email_blind_idx").notNull(),
+    emailNormalized: text("email_normalized"),
+    emailBlindIdx: text("email_blind_idx"),
+    phoneBlindIdx: text("phone_blind_idx"),
     passwordHash: text("password_hash").notNull(),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -142,7 +143,12 @@ export const users = pgTable(
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("users_email_blind_idx_uq").on(table.emailBlindIdx),
+    uniqueIndex("users_email_blind_idx_uq")
+      .on(table.emailBlindIdx)
+      .where(sql`${table.emailBlindIdx} IS NOT NULL`),
+    uniqueIndex("users_phone_blind_idx_uq")
+      .on(table.phoneBlindIdx)
+      .where(sql`${table.phoneBlindIdx} IS NOT NULL`),
     index("users_role_idx").on(table.role),
   ],
 );
@@ -217,6 +223,12 @@ export const patientProfiles = pgTable(
     keyVersion: integer("key_version").notNull().default(1),
     preferredLocale: text("preferred_locale").notNull().default("en"),
     countryCode: text("country_code").notNull(),
+    emailNotificationsOptIn: boolean("email_notifications_opt_in")
+      .notNull()
+      .default(false),
+    emailPromptDismissedAt: timestamp("email_prompt_dismissed_at", {
+      withTimezone: true,
+    }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -225,7 +237,11 @@ export const patientProfiles = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("patient_profiles_phone_blind_idx").on(table.phoneBlindIdx)],
+  (table) => [
+    uniqueIndex("patient_profiles_phone_blind_idx_uq")
+      .on(table.phoneBlindIdx)
+      .where(sql`${table.phoneBlindIdx} IS NOT NULL`),
+  ],
 );
 
 export const patientDataKeys = pgTable(
@@ -848,6 +864,10 @@ export const messages = pgTable(
     iv: text("iv").notNull(),
     authTag: text("auth_tag").notNull(),
     keyVersion: integer("key_version").notNull().default(1),
+    attachedMedicalFileId: uuid("attached_medical_file_id").references(
+      () => medicalFiles.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

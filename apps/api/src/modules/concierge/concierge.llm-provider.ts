@@ -177,7 +177,7 @@ export class DeterministicConciergeProvider implements ConciergeLlmProvider {
     locale?: "en" | "fr" | undefined;
     previousCriteria?: ExtractedCriteria | undefined;
   }) {
-    const locale = detectLocale(input.message, input.locale);
+    const locale: "en" | "fr" = "en";
     const injectionDetected = INJECTION_PATTERNS.some((re) =>
       re.test(input.message),
     );
@@ -306,9 +306,23 @@ export class DeterministicConciergeProvider implements ConciergeLlmProvider {
       }
 
       const top = clinics[0]!;
-      const priceNote = top.indicativeRange
-        ? `à partir de ${top.indicativeRange.priceMinEur.toLocaleString("fr-FR")} € (${top.indicativeRange.stayDaysMin}–${top.indicativeRange.stayDaysMax} jours)`
-        : "";
+      const stayOrBudgetPartsFr: string[] = [];
+      if (
+        !top.pricingLocked &&
+        top.indicativeRange?.priceMinEur !== undefined
+      ) {
+        stayOrBudgetPartsFr.push(
+          `à partir de ${top.indicativeRange.priceMinEur.toLocaleString("fr-FR")} €`,
+        );
+      } else if (criteria.budgetMaxEur !== null) {
+        stayOrBudgetPartsFr.push("compatible avec votre fourchette budgétaire");
+      }
+      if (top.indicativeRange) {
+        stayOrBudgetPartsFr.push(
+          `${top.indicativeRange.stayDaysMin}–${top.indicativeRange.stayDaysMax} jours`,
+        );
+      }
+      const contextNoteFr = stayOrBudgetPartsFr.join(", ");
 
       const parts: string[] = [];
       if (handoffToGuide || criteria.isUnsure || input.diagnosticRequestDetected) {
@@ -317,13 +331,17 @@ export class DeterministicConciergeProvider implements ConciergeLlmProvider {
         );
       } else {
         parts.push(
-          `Selon vos critères, ${names.join(", ")} ressortent en tête — avec ${top.clinicName} (${top.suitabilityScore} % d'adéquation${priceNote ? `, ${priceNote}` : ""}).`,
+          `Selon vos critères, ${names.join(", ")} ressortent en tête — avec ${top.clinicName} (${top.suitabilityScore} % d'adéquation${contextNoteFr ? `, ${contextNoteFr}` : ""}).`,
         );
       }
 
       if (criteria.anxietySensitive) {
         parts.push(
           "Priorité donnée aux équipes proposant un accueil apaisé et des options de sédation.",
+        );
+      } else if (clinics.some((c) => c.pricingLocked)) {
+        parts.push(
+          "Les tarifs détaillés se débloquent dès que vous choisissez de matcher avec une clinique.",
         );
       } else {
         parts.push(
@@ -375,9 +393,23 @@ export class DeterministicConciergeProvider implements ConciergeLlmProvider {
     }
 
     const top = clinics[0]!;
-    const priceNote = top.indicativeRange
-      ? `starting around €${top.indicativeRange.priceMinEur.toLocaleString("en-US")} (${top.indicativeRange.stayDaysMin}–${top.indicativeRange.stayDaysMax} days)`
-      : "";
+    const stayOrBudgetPartsEn: string[] = [];
+    if (
+      !top.pricingLocked &&
+      top.indicativeRange?.priceMinEur !== undefined
+    ) {
+      stayOrBudgetPartsEn.push(
+        `starting around €${top.indicativeRange.priceMinEur.toLocaleString("en-US")}`,
+      );
+    } else if (criteria.budgetMaxEur !== null) {
+      stayOrBudgetPartsEn.push("aligned with your budget range");
+    }
+    if (top.indicativeRange) {
+      stayOrBudgetPartsEn.push(
+        `${top.indicativeRange.stayDaysMin}–${top.indicativeRange.stayDaysMax} days`,
+      );
+    }
+    const contextNoteEn = stayOrBudgetPartsEn.join(", ");
 
     const parts: string[] = [];
     if (handoffToGuide || criteria.isUnsure || input.diagnosticRequestDetected) {
@@ -386,13 +418,17 @@ export class DeterministicConciergeProvider implements ConciergeLlmProvider {
       );
     } else {
       parts.push(
-        `Based on what you shared, ${names.join(", ")} fit best — led by ${top.clinicName} (${top.suitabilityScore}% clinical fit${priceNote ? `, ${priceNote}` : ""}).`,
+        `Based on what you shared, ${names.join(", ")} fit best — led by ${top.clinicName} (${top.suitabilityScore}% clinical fit${contextNoteEn ? `, ${contextNoteEn}` : ""}).`,
       );
     }
 
     if (criteria.anxietySensitive) {
       parts.push(
         "Clinics offering gentle anxiety pathways and sedation support are prioritized.",
+      );
+    } else if (clinics.some((c) => c.pricingLocked)) {
+      parts.push(
+        "Detailed clinic pricing unlocks as soon as you choose to match with a clinic.",
       );
     } else {
       parts.push(
@@ -522,9 +558,13 @@ export class OpenAiCompatibleLlmProvider implements ConciergeLlmProvider {
       city: c.city,
       district: c.district,
       suitabilityScore: c.suitabilityScore,
-      priceRangeEur: c.indicativeRange
-        ? [c.indicativeRange.priceMinEur, c.indicativeRange.priceMaxEur]
-        : null,
+      pricingLocked: c.pricingLocked,
+      priceRangeEur:
+        !c.pricingLocked &&
+        c.indicativeRange?.priceMinEur !== undefined &&
+        c.indicativeRange?.priceMaxEur !== undefined
+          ? [c.indicativeRange.priceMinEur, c.indicativeRange.priceMaxEur]
+          : null,
       stayDays: c.indicativeRange
         ? [c.indicativeRange.stayDaysMin, c.indicativeRange.stayDaysMax]
         : null,
@@ -533,7 +573,7 @@ export class OpenAiCompatibleLlmProvider implements ConciergeLlmProvider {
     }));
 
     const raw = await this.chatJson(
-      `You write calm, factual, 2-3 sentence concierge replies for SelectYourClinic ("Choice, made clear."). Language: ${input.locale}. STRICT GROUNDING RULES: Only cite clinics present in groundedClinics JSON. Never mention any other clinic, never invent prices, never give medical diagnoses, never claim to be an AI. Return strictly JSON: {"reply": string, "suggestedFollowUps": string[]}.`,
+      `You write calm, factual, 2-3 sentence concierge replies for SelectYourClinic ("Choice, made clear."). Language: ${input.locale}. STRICT GROUNDING RULES: Only cite clinics present in groundedClinics JSON. Never mention any other clinic, never quote or estimate any euro price when pricingLocked is true (say detailed pricing unlocks after matching), never invent prices, never give medical diagnoses, never claim to be an AI. Return strictly JSON: {"reply": string, "suggestedFollowUps": string[]}.`,
       JSON.stringify({
         userQuestion: input.message.slice(0, 500),
         handoffToGuide: input.handoffToGuide,
@@ -552,9 +592,15 @@ export class OpenAiCompatibleLlmProvider implements ConciergeLlmProvider {
       }
 
       // Grounding safety guard: ensure reply cites at least one grounded clinic when available
-      // and avoids forbidden AI cliché markers or medical prescription claims.
+      // and avoids forbidden AI cliché markers, medical prescription claims, or leaked euro figures when locked.
       const replyLower = parsed.reply.toLowerCase();
       if (/\b(?:ai-powered|chatgpt|openai|prescribe|antibiotic|diagnose you)\b/i.test(replyLower)) {
+        return det;
+      }
+      if (
+        input.clinics.every((c) => c.pricingLocked) &&
+        /(?:€\s*\d|\d[\d.,\s]*€|\b\d{3,5}\s*(?:eur|euros?)\b)/i.test(parsed.reply)
+      ) {
         return det;
       }
       const mentionsGroundedClinic = input.clinics.some((c) =>

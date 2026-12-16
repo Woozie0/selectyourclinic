@@ -391,7 +391,7 @@ export default function ClinicMatchDetailPage() {
                         />
                         <div className="space-y-1">
                           <p className="font-semibold">
-                            Le patient n&apos;a pas encore partagé ses pièces médicales avec votre clinique.
+                            The patient has not shared their medical files with your clinic yet.
                           </p>
                           <p className="text-[13px] text-[#3F594E]">
                             {detail.medicalAccessBlockedReason ===

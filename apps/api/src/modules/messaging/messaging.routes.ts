@@ -1,18 +1,23 @@
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
+import { DENTAL_ANGLES, type DentalAngle } from "@syc/shared-types";
 import { withDbContext } from "../../db/client.js";
 import {
   guideAssignments,
   matches,
+  medicalFiles,
   messages,
+  patientConsents,
   patientGuides,
   patientProfiles,
 } from "../../db/schema.js";
 import {
+  computeBlindIndex,
   PatientDataShreddedError,
   type PatientEnvelopeCrypto,
 } from "../../security/crypto/index.js";
+import { getEnv } from "../../config/env.js";
 import { NotFoundError } from "../../security/errors.js";
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { publishRealtimeEvent } from "../events/events.service.js";
@@ -28,6 +33,8 @@ const DecryptedMessageSchema = z.object({
     "PLATFORM_ADMIN",
   ]),
   body: z.string(),
+  attachedMedicalFileId: z.string().uuid().nullable(),
+  attachedDentalAngle: z.enum(DENTAL_ANGLES).nullable(),
   createdAt: z.string(),
 });
 
@@ -59,12 +66,14 @@ export function createMessagingRoutes(deps: {
           params: z.object({ matchId: z.string().uuid() }),
           body: z.object({
             body: z.string().min(1).max(4000),
+            attachedMedicalFileId: z.string().uuid().optional(),
           }),
           response: { 201: DecryptedMessageSchema },
         },
       },
       async (request, reply) => {
         const actor = request.actor!;
+        const env = getEnv();
         const result = await withDbContext(
           {
             userId: actor.userId,
@@ -82,6 +91,66 @@ export function createMessagingRoutes(deps: {
               throw new NotFoundError(
                 "Match not found or not accessible to your role",
               );
+            }
+
+            let attachedMedicalFileId: string | null = null;
+            let attachedDentalAngle: DentalAngle | null = null;
+            if (request.body.attachedMedicalFileId) {
+              const [fileRow] = await tx
+                .select({
+                  id: medicalFiles.id,
+                  dentalAngle: medicalFiles.dentalAngle,
+                })
+                .from(medicalFiles)
+                .where(
+                  and(
+                    eq(medicalFiles.id, request.body.attachedMedicalFileId),
+                    eq(medicalFiles.patientId, matchRow.patientId),
+                    isNull(medicalFiles.deletedAt),
+                  ),
+                )
+                .limit(1);
+
+              if (!fileRow) {
+                throw new NotFoundError(
+                  "Attached medical file not found in patient vault",
+                );
+              }
+              attachedMedicalFileId = fileRow.id;
+              attachedDentalAngle = fileRow.dentalAngle;
+
+              // When the patient explicitly sends a photo inside this clinic match chat,
+              // ensure MEDICAL_FILE_ACCESS consent for this clinic is recorded.
+              if (actor.role === "PATIENT") {
+                const [existingConsent] = await tx
+                  .select({ id: patientConsents.id })
+                  .from(patientConsents)
+                  .where(
+                    and(
+                      eq(patientConsents.patientId, matchRow.patientId),
+                      eq(patientConsents.clinicId, matchRow.clinicId),
+                      eq(patientConsents.purpose, "MEDICAL_FILE_ACCESS"),
+                      isNull(patientConsents.revokedAt),
+                    ),
+                  )
+                  .limit(1);
+
+                if (!existingConsent) {
+                  await tx.insert(patientConsents).values({
+                    patientId: matchRow.patientId,
+                    clinicId: matchRow.clinicId,
+                    purpose: "MEDICAL_FILE_ACCESS",
+                    ipHash: computeBlindIndex(
+                      request.ip,
+                      env.SYC_BLIND_INDEX_PEPPER_HEX,
+                    ),
+                    userAgentHash: computeBlindIndex(
+                      request.headers["user-agent"] ?? "unknown",
+                      env.SYC_BLIND_INDEX_PEPPER_HEX,
+                    ),
+                  });
+                }
+              }
             }
 
             const encrypted = await deps.envelopeCrypto.encryptPatientMessage(
@@ -103,11 +172,13 @@ export function createMessagingRoutes(deps: {
                 iv: encrypted.iv,
                 authTag: encrypted.authTag,
                 keyVersion: encrypted.keyVersion,
+                attachedMedicalFileId,
               })
               .returning();
 
             return {
               message: inserted!,
+              attachedDentalAngle,
               patientId: matchRow.patientId,
               clinicId: matchRow.clinicId,
             };
@@ -162,6 +233,8 @@ export function createMessagingRoutes(deps: {
           matchId: result.message.matchId,
           senderRole: result.message.senderRole,
           body: request.body.body,
+          attachedMedicalFileId: result.message.attachedMedicalFileId ?? null,
+          attachedDentalAngle: result.attachedDentalAngle,
           createdAt: result.message.createdAt.toISOString(),
         });
       },
@@ -208,6 +281,27 @@ export function createMessagingRoutes(deps: {
               .where(eq(messages.matchId, matchRow.id))
               .orderBy(asc(messages.createdAt));
 
+            const fileIds = Array.from(
+              new Set(
+                rows
+                  .map((r) => r.attachedMedicalFileId)
+                  .filter((id): id is string => Boolean(id)),
+              ),
+            );
+            const angleByFileId = new Map<string, DentalAngle>();
+            if (fileIds.length > 0) {
+              const fileRows = await tx
+                .select({
+                  id: medicalFiles.id,
+                  dentalAngle: medicalFiles.dentalAngle,
+                })
+                .from(medicalFiles)
+                .where(inArray(medicalFiles.id, fileIds));
+              for (const f of fileRows) {
+                angleByFileId.set(f.id, f.dentalAngle);
+              }
+            }
+
             const decrypted = [];
             for (const row of rows) {
               try {
@@ -226,6 +320,10 @@ export function createMessagingRoutes(deps: {
                   matchId: row.matchId,
                   senderRole: row.senderRole,
                   body,
+                  attachedMedicalFileId: row.attachedMedicalFileId ?? null,
+                  attachedDentalAngle: row.attachedMedicalFileId
+                    ? (angleByFileId.get(row.attachedMedicalFileId) ?? null)
+                    : null,
                   createdAt: row.createdAt.toISOString(),
                 });
               } catch (err) {

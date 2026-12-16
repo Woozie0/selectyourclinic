@@ -107,6 +107,25 @@ export interface ExtractedConciergeCriteria {
   followUpAction: ConciergeFollowUpAction;
 }
 
+export const PRICING_UNLOCKED_MATCH_STATES = [
+  "MATCHED",
+  "OFFER_SENT",
+  "CONSULTATION_BOOKED",
+] as const;
+
+export type PricingUnlockedMatchState =
+  (typeof PRICING_UNLOCKED_MATCH_STATES)[number];
+
+export function isMatchStatePricingUnlocked(
+  state: MatchState | null | undefined,
+): boolean {
+  return (
+    state === "MATCHED" ||
+    state === "OFFER_SENT" ||
+    state === "CONSULTATION_BOOKED"
+  );
+}
+
 export interface DbActorContext {
   userId: string;
   role: UserRole;

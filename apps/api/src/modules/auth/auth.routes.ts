@@ -27,7 +27,12 @@ import {
   verifyPassword,
 } from "../../security/auth/password.js";
 import {
+  normalizePhoneE164,
+  parseLoginIdentifier,
+} from "../../security/auth/phone.js";
+import {
   computeBlindIndex,
+  PatientDataShreddedError,
   type KeyProvider,
   type PatientEnvelopeCrypto,
 } from "../../security/crypto/index.js";
@@ -129,7 +134,81 @@ const AuthUserSummarySchema = z.object({
   mfaRequired: z.boolean(),
   mfaEnrolled: z.boolean(),
   mfaVerified: z.boolean(),
+  email: z.string().nullable(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  phone: z.string().nullable(),
+  emailNotificationsOptIn: z.boolean(),
+  shouldPromptForEmail: z.boolean(),
 });
+
+async function resolveAccountIdentitySummary(
+  userId: string,
+  role: UserRole,
+  emailNormalized: string | null,
+  envelopeCrypto: PatientEnvelopeCrypto,
+): Promise<{
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  emailNotificationsOptIn: boolean;
+  shouldPromptForEmail: boolean;
+}> {
+  if (role !== "PATIENT") {
+    return {
+      email: emailNormalized,
+      firstName: null,
+      lastName: null,
+      phone: null,
+      emailNotificationsOptIn: false,
+      shouldPromptForEmail: false,
+    };
+  }
+
+  return withDbContext({ userId, role: "PATIENT" }, async (tx) => {
+    const [profile] = await tx
+      .select()
+      .from(patientProfiles)
+      .where(eq(patientProfiles.userId, userId))
+      .limit(1);
+
+    if (!profile || profile.deletedAt !== null) {
+      return {
+        email: emailNormalized,
+        firstName: null,
+        lastName: null,
+        phone: null,
+        emailNotificationsOptIn: false,
+        shouldPromptForEmail: false,
+      };
+    }
+
+    let firstName: string | null = null;
+    let lastName: string | null = null;
+    let phone: string | null = null;
+    try {
+      const phi = await envelopeCrypto.decryptPhi(tx, profile.id, profile);
+      firstName = phi.firstName;
+      lastName = phi.lastName;
+      phone = phi.phone;
+    } catch (err) {
+      if (!(err instanceof PatientDataShreddedError)) {
+        throw err;
+      }
+    }
+
+    return {
+      email: emailNormalized,
+      firstName,
+      lastName,
+      phone,
+      emailNotificationsOptIn: profile.emailNotificationsOptIn,
+      shouldPromptForEmail:
+        emailNormalized === null && profile.emailPromptDismissedAt === null,
+    };
+  });
+}
 
 export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
   return async (app) => {
@@ -144,13 +223,33 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       {
         schema: {
           tags: ["Auth"],
-          summary: "Register a free patient account with Envelope-Encrypted PHI",
+          summary:
+            "Register a free phone-first patient account (min 6-char password, optional email, Envelope-Encrypted PHI)",
           body: z.object({
-            email: z.string().email().max(254),
-            password: z.string().min(12).max(128),
-            firstName: z.string().min(1).max(100),
-            lastName: z.string().min(1).max(100),
-            phone: z.string().min(5).max(30).optional(),
+            firstName: z.string().trim().min(2).max(100),
+            lastName: z.string().trim().min(2).max(100),
+            phone: z
+              .string()
+              .min(7)
+              .max(30)
+              .transform((raw, ctx) => {
+                const normalized = normalizePhoneE164(raw);
+                if (!normalized) {
+                  ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message:
+                      "A valid international E.164 phone number is required (e.g. +33612345678)",
+                  });
+                  return z.NEVER;
+                }
+                return normalized;
+              }),
+            password: z.string().min(6).max(128),
+            email: z.preprocess(
+              (val) =>
+                typeof val === "string" && val.trim() === "" ? undefined : val,
+              z.string().trim().email().max(254).nullable().optional(),
+            ),
             preferredLocale: z.enum(["en", "fr", "de", "tr"]).default("en"),
             countryCode: z.string().length(2).toUpperCase().default("DE"),
           }),
@@ -165,11 +264,24 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       async (request, reply) => {
         await enforceRateLimit(valkey, reply, `register:${request.ip}`, 10, 60);
 
-        const emailNormalized = request.body.email.trim().toLowerCase();
-        const emailBlindIdx = computeBlindIndex(
-          emailNormalized,
+        const firstName = request.body.firstName.trim();
+        const lastName = request.body.lastName.trim();
+        const phoneNormalized = request.body.phone;
+        const phoneBlindIdx = computeBlindIndex(
+          phoneNormalized,
           deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
         );
+
+        const emailNormalized = request.body.email
+          ? request.body.email.trim().toLowerCase()
+          : null;
+        const emailBlindIdx = emailNormalized
+          ? computeBlindIndex(
+              emailNormalized,
+              deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
+            )
+          : null;
+
         const passwordHash = await hashPassword(request.body.password);
 
         const userId = randomUUID();
@@ -185,9 +297,9 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           patientProfileId,
           dek,
           {
-            firstName: request.body.firstName.trim(),
-            lastName: request.body.lastName.trim(),
-            phone: request.body.phone?.trim() ?? null,
+            firstName,
+            lastName,
+            phone: phoneNormalized,
           },
         );
         dek.fill(0);
@@ -195,17 +307,32 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
         const created = await withDbContext(
           { userId, role: "PATIENT" },
           async (tx) => {
-            const existing = await tx
+            const existingPhone = await tx
               .select({ id: users.id })
               .from(users)
-              .where(eq(users.emailBlindIdx, emailBlindIdx))
+              .where(eq(users.phoneBlindIdx, phoneBlindIdx))
               .limit(1);
 
-            if (existing[0]) {
+            if (existingPhone[0]) {
               throw new ConflictError(
-                "An account with this email already exists",
-                "EMAIL_ALREADY_REGISTERED",
+                "An account with this phone number already exists",
+                "PHONE_ALREADY_REGISTERED",
               );
+            }
+
+            if (emailBlindIdx) {
+              const existingEmail = await tx
+                .select({ id: users.id })
+                .from(users)
+                .where(eq(users.emailBlindIdx, emailBlindIdx))
+                .limit(1);
+
+              if (existingEmail[0]) {
+                throw new ConflictError(
+                  "An account with this email already exists",
+                  "EMAIL_ALREADY_REGISTERED",
+                );
+              }
             }
 
             await tx.insert(users).values({
@@ -213,6 +340,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               role: "PATIENT",
               emailNormalized,
               emailBlindIdx,
+              phoneBlindIdx,
               passwordHash,
               isActive: true,
             });
@@ -221,14 +349,11 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               id: patientProfileId,
               userId,
               ...encryptedPhi,
-              phoneBlindIdx: request.body.phone
-                ? computeBlindIndex(
-                    request.body.phone,
-                    deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
-                  )
-                : null,
+              phoneBlindIdx,
               preferredLocale: request.body.preferredLocale,
               countryCode: request.body.countryCode,
+              emailNotificationsOptIn: false,
+              emailPromptDismissedAt: null,
             });
 
             await deps.envelopeCrypto.saveWrappedPatientKey(
@@ -252,24 +377,27 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               action: "PATIENT_REGISTERED",
               resourceType: "patient_profile",
               resourceId: patientProfileId,
+              metadata: { hasEmail: emailNormalized !== null },
             });
 
             return { userId };
           },
         );
 
-        await deps.mailer
-          .sendWelcomeEmail({
-            to: emailNormalized,
-            firstName: request.body.firstName.trim(),
-            locale: request.body.preferredLocale,
-          })
-          .catch((err) => {
-            request.log.warn(
-              { err },
-              "Welcome email delivery failed (non-blocking)",
-            );
-          });
+        if (emailNormalized) {
+          await deps.mailer
+            .sendWelcomeEmail({
+              to: emailNormalized,
+              firstName,
+              locale: request.body.preferredLocale,
+            })
+            .catch((err) => {
+              request.log.warn(
+                { err },
+                "Welcome email delivery failed (non-blocking)",
+              );
+            });
+        }
 
         const accessToken = await deps.jwtService.signAccessToken({
           sub: created.userId,
@@ -290,6 +418,12 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             mfaRequired: false,
             mfaEnrolled: false,
             mfaVerified: false,
+            email: emailNormalized,
+            firstName,
+            lastName,
+            phone: phoneNormalized,
+            emailNotificationsOptIn: false,
+            shouldPromptForEmail: emailNormalized === null,
           },
         });
       },
@@ -303,11 +437,21 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       {
         schema: {
           tags: ["Auth"],
-          summary: "Authenticate with Argon2id + brute-force protection",
-          body: z.object({
-            email: z.string().email().max(254),
-            password: z.string().min(1).max(128),
-          }),
+          summary:
+            "Unified phone/email authentication with Argon2id + brute-force protection",
+          body: z
+            .object({
+              identifier: z.string().min(3).max(254).optional(),
+              email: z.string().min(3).max(254).optional(),
+              password: z.string().min(1).max(128),
+            })
+            .refine(
+              (data) => Boolean((data.identifier ?? data.email)?.trim()),
+              {
+                message:
+                  "An email address or international phone number is required",
+              },
+            ),
           response: {
             200: z.object({
               accessToken: z.string(),
@@ -319,17 +463,37 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       async (request, reply) => {
         await enforceRateLimit(valkey, reply, `login:${request.ip}`, 5, 60);
 
-        const emailNormalized = request.body.email.trim().toLowerCase();
-        const emailBlindIdx = computeBlindIndex(
-          emailNormalized,
+        const rawIdentifier = (
+          request.body.identifier ??
+          request.body.email ??
+          ""
+        ).trim();
+        const parsedIdentifier = parseLoginIdentifier(rawIdentifier);
+        const targetBlindIdx = computeBlindIndex(
+          parsedIdentifier
+            ? parsedIdentifier.normalized
+            : rawIdentifier.toLowerCase(),
           deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
         );
 
-        if (await isAccountLocked(valkey, emailBlindIdx)) {
+        if (await isAccountLocked(valkey, targetBlindIdx)) {
           throw new TooManyRequestsError(
             "Account temporarily locked due to repeated failed attempts",
             "ACCOUNT_LOCKED",
           );
+        }
+
+        if (!parsedIdentifier) {
+          await verifyDummyPassword(request.body.password);
+          await recordLoginFailure(valkey, targetBlindIdx);
+          await writeSystemAuditLog({
+            actorUserId: null,
+            actorRole: "ANONYMOUS",
+            action: "AUTH_LOGIN_FAILED",
+            resourceType: "auth_session",
+            metadata: { reason: "invalid_identifier_format" },
+          });
+          throw new UnauthorizedError("Invalid credentials");
         }
 
         const lookup = await withDbContext(
@@ -341,7 +505,11 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             const [user] = await tx
               .select()
               .from(users)
-              .where(eq(users.emailBlindIdx, emailBlindIdx))
+              .where(
+                parsedIdentifier.kind === "email"
+                  ? eq(users.emailBlindIdx, targetBlindIdx)
+                  : eq(users.phoneBlindIdx, targetBlindIdx),
+              )
               .limit(1);
 
             if (!user) return null;
@@ -378,7 +546,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
         if (!lookup || !lookup.user.isActive) {
           await verifyDummyPassword(request.body.password);
-          await recordLoginFailure(valkey, emailBlindIdx);
+          await recordLoginFailure(valkey, targetBlindIdx);
           await writeSystemAuditLog({
             actorUserId: lookup?.user.id ?? null,
             actorRole: "ANONYMOUS",
@@ -386,7 +554,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             resourceType: "auth_session",
             metadata: { reason: "invalid_credentials" },
           });
-          throw new UnauthorizedError("Invalid email or password");
+          throw new UnauthorizedError("Invalid credentials");
         }
 
         const passwordValid = await verifyPassword(
@@ -394,7 +562,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           lookup.user.passwordHash,
         );
         if (!passwordValid) {
-          await recordLoginFailure(valkey, emailBlindIdx);
+          await recordLoginFailure(valkey, targetBlindIdx);
           await writeSystemAuditLog({
             actorUserId: lookup.user.id,
             actorRole: lookup.user.role,
@@ -403,10 +571,10 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             clinicId: lookup.clinicId,
             metadata: { reason: "invalid_password" },
           });
-          throw new UnauthorizedError("Invalid email or password");
+          throw new UnauthorizedError("Invalid credentials");
         }
 
-        await clearLoginFailures(valkey, emailBlindIdx);
+        await clearLoginFailures(valkey, targetBlindIdx);
 
         const sessionId = randomUUID();
         const familyId = randomUUID();
@@ -440,6 +608,13 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           },
         );
 
+        const identitySummary = await resolveAccountIdentitySummary(
+          lookup.user.id,
+          lookup.user.role,
+          lookup.user.emailNormalized,
+          deps.envelopeCrypto,
+        );
+
         const mfaRequired = PRIVILEGED_ROLES.has(lookup.user.role);
         const accessToken = await deps.jwtService.signAccessToken({
           sub: lookup.user.id,
@@ -460,6 +635,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             mfaRequired,
             mfaEnrolled: lookup.mfaEnrolled,
             mfaVerified: false,
+            ...identitySummary,
           },
         });
       },
@@ -626,6 +802,13 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
         // Mark rotated old session ID revoked in Valkey so old 10m JWTs also expire if needed?
         // Note: old JWTs remain valid for their max 10m unless logout/compromise, OR keep active until logout/theft.
 
+        const refreshedIdentitySummary = await resolveAccountIdentitySummary(
+          outcome.user.id,
+          outcome.user.role,
+          outcome.user.emailNormalized,
+          deps.envelopeCrypto,
+        );
+
         const accessToken = await deps.jwtService.signAccessToken({
           sub: outcome.user.id,
           role: outcome.user.role,
@@ -645,6 +828,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             mfaRequired: PRIVILEGED_ROLES.has(outcome.user.role),
             mfaEnrolled: outcome.mfaEnrolled,
             mfaVerified: outcome.mfaVerified,
+            ...refreshedIdentitySummary,
           },
         });
       },
@@ -735,12 +919,18 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       },
       async (request) => {
         const actor = request.actor!;
-        const mfaEnrolled = await withDbContext(
+        const { mfaEnrolled, emailNormalized } = await withDbContext(
           {
             userId: "00000000-0000-0000-0000-000000000000",
             role: "PLATFORM_ADMIN",
           },
           async (tx) => {
+            const [user] = await tx
+              .select({ emailNormalized: users.emailNormalized })
+              .from(users)
+              .where(eq(users.id, actor.userId))
+              .limit(1);
+
             const [totp] = await tx
               .select({
                 isEnabled: userTotpSecrets.isEnabled,
@@ -749,8 +939,18 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               .from(userTotpSecrets)
               .where(eq(userTotpSecrets.userId, actor.userId))
               .limit(1);
-            return Boolean(totp?.isEnabled && totp?.isVerified);
+            return {
+              mfaEnrolled: Boolean(totp?.isEnabled && totp?.isVerified),
+              emailNormalized: user?.emailNormalized ?? null,
+            };
           },
+        );
+
+        const identitySummary = await resolveAccountIdentitySummary(
+          actor.userId,
+          actor.role,
+          emailNormalized,
+          deps.envelopeCrypto,
         );
 
         return {
@@ -760,6 +960,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           mfaRequired: PRIVILEGED_ROLES.has(actor.role),
           mfaEnrolled,
           mfaVerified: actor.mfa,
+          ...identitySummary,
         };
       },
     );
