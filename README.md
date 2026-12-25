@@ -1,29 +1,57 @@
-# SelectYourClinic
+# SelectYourClinic — Choice, made clear.
 
-Plateforme marketplace B2B2C de mise en relation médicale internationale (soins dentaires et médicaux vérifiés), structurée en monorepo TypeScript avec isolation multi-tenant PostgreSQL RLS et conformité données de santé (RGPD Art. 9 / KVKK).
+The website is **already built and live** here: **https://selectyourclinic-web.onrender.com**
 
-## Statut : Phase 1 — Architecture & Spécifications (En cours de validation)
+---
 
-Les livrables d'architecture sont situés dans [`docs/architecture/`](./docs/architecture/) :
+## How to Connect `selectyourclinic.com` on Dynadot (Takes 1 Minute — No Coding Needed)
 
-- [00 — Audit des Médias & Assets](./docs/architecture/00-asset-and-media-audit.md)
-- [01 — Architecture Système & Réseau](./docs/architecture/01-system-and-network-architecture.md)
-- [02 — Blueprint Sécurité & Conformité](./docs/architecture/02-security-and-compliance-blueprint.md)
-- [03 — Modèle de Domaine & Données (Draft)](./docs/architecture/03-domain-and-data-model-draft.md)
-- [04 — Spécification Design System (Charte Officielle)](./docs/architecture/04-design-system-spec-from-brand.md)
-- [05 — Roadmap d'Implémentation & DoD](./docs/architecture/05-implementation-roadmap.md)
+Everything on the server side is already configured for **`selectyourclinic.com`**. You only need to paste **2 lines** into Dynadot:
 
-## Structure du Monorepo
+1. Go to **[dynadot.com](https://www.dynadot.com)** and sign in.
+2. In the left menu, click **My Domains** → **Manage Domains**.
+3. Click **`selectyourclinic.com`**, then click **DNS Settings**.
+4. In the dropdown at the top, choose **Dynadot DNS**.
+5. Fill in these **exact 2 rows** (delete any old default/parking rows first):
 
-```text
-.
-├── apps/
-│   ├── api/                 # API Fastify modulaire, moteur de matching, billing & workers
-│   └── web/                 # Application Next.js (initialisation UI prévue en Phase 4+)
-├── packages/
-│   └── shared-types/        # Contrats Zod, DTOs, rôles RBAC et types de domaine partagés
-├── infra/                   # IaC Terraform, Docker Compose dev isolé, règles Cloudflare WAF
-├── docs/
-│   └── architecture/        # Documentation d'architecture et ADRs (Phase 1)
-└── SYC-Essentials/          # Assets de marque sources (logos, icônes, brand guide, vidéos)
+### Row 1 — Under **Domain Record**
+| Record Type | IP Address or Target Host |
+| :--- | :--- |
+| **`A`** | **`216.24.57.1`** |
+
+### Row 2 — Under **Subdomain Records**
+| Subdomain | Record Type | IP Address or Target Host |
+| :--- | :--- | :--- |
+| **`www`** | **`CNAME`** | **`selectyourclinic-web.onrender.com`** |
+
+6. Click the **Save DNS** button at the bottom.
+7. Wait **5–10 minutes** and open **https://selectyourclinic.com** — HTTPS security (the padlock icon) activates automatically!
+
+> **Note:** On the free hosting tier, the first visit after 15 minutes of inactivity can take ~30 seconds to wake up the server, and then it runs fast.
+
+---
+
+<details>
+<summary><strong>For Developers (Architecture, Full Deployment & Local Setup)</strong></summary>
+
+### Production Stack
+- **Frontend (`apps/web`):** Next.js 15 App Router on Render (`https://selectyourclinic-web.onrender.com`)
+- **Backend API (`apps/api`):** Fastify v5 + Drizzle ORM on Render (`https://selectyourclinic-api.onrender.com`)
+- **Database:** Neon Postgres (`FORCE ROW LEVEL SECURITY`, least-privilege `syc_app` role)
+- **Cache / Rate-Limiting / SSE Tickets:** Upstash Redis (`eu-central-1`, TLS)
+
+### Documentation
+- **[Full Technical Deployment & Infrastructure Guide](./docs/DEPLOYMENT_HANDOFF.md)** (Render Blueprint, Neon Postgres, Upstash Redis, Cloudflare R2 medical vault, and EU VPS Docker + Caddy)
+- **[System & Security Architecture](./docs/architecture/)**
+
+### Local Development
+```bash
+cp .env.example .env
+pnpm install
+pnpm infra:up          # Postgres 16, Valkey 8, MinIO, Mailpit
+pnpm db:migrate        # Run Drizzle + SQL RLS migrations
+pnpm db:seed           # Seed 12 verified partner clinics
+pnpm dev               # Start API (:3001) + Web (:3000)
 ```
+
+</details>

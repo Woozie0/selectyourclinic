@@ -12,9 +12,13 @@ export async function runMigrations(migratorUrlOverride?: string) {
   const connectionString =
     migratorUrlOverride ??
     process.env.DATABASE_MIGRATOR_URL ??
-    getEnv().DATABASE_MIGRATOR_URL;
+    (getEnv().DATABASE_MIGRATOR_URL || undefined) ??
+    process.env.DATABASE_URL_UNPOOLED ??
+    (getEnv().DATABASE_URL_UNPOOLED || undefined);
   if (!connectionString) {
-    throw new Error("DATABASE_MIGRATOR_URL is required to run migrations");
+    throw new Error(
+      "DATABASE_MIGRATOR_URL (or direct DATABASE_URL_UNPOOLED) is required to run migrations",
+    );
   }
   const pool = new Pool({
     connectionString,

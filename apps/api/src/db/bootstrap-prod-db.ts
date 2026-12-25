@@ -60,15 +60,15 @@ async function bootstrapRoles(
       DO $$
       BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'syc_migrator') THEN
-          CREATE ROLE syc_migrator LOGIN PASSWORD '${migPassSql}' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+          CREATE ROLE syc_migrator LOGIN PASSWORD '${migPassSql}' NOCREATEDB NOCREATEROLE;
         ELSE
-          ALTER ROLE syc_migrator WITH LOGIN PASSWORD '${migPassSql}' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+          ALTER ROLE syc_migrator WITH LOGIN PASSWORD '${migPassSql}' NOCREATEDB NOCREATEROLE;
         END IF;
 
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'syc_app') THEN
-          CREATE ROLE syc_app LOGIN PASSWORD '${appPassSql}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+          CREATE ROLE syc_app LOGIN PASSWORD '${appPassSql}' NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
         ELSE
-          ALTER ROLE syc_app WITH LOGIN PASSWORD '${appPassSql}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
+          ALTER ROLE syc_app WITH LOGIN PASSWORD '${appPassSql}' NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT;
         END IF;
       END
       $$;
@@ -76,6 +76,16 @@ async function bootstrapRoles(
 
     await adminPool.query(`GRANT CONNECT, CREATE ON DATABASE ${dbIdent} TO syc_migrator;`);
     await adminPool.query(`GRANT CONNECT ON DATABASE ${dbIdent} TO syc_app;`);
+    // PG16+ / Neon: admin role needs membership in syc_migrator to transfer schema ownership & set default privileges
+    await adminPool.query(`
+      DO $$
+      BEGIN
+        EXECUTE format('GRANT syc_migrator TO %I', current_user);
+      EXCEPTION WHEN insufficient_privilege THEN
+        NULL;
+      END
+      $$;
+    `);
     await adminPool.query(`ALTER SCHEMA public OWNER TO syc_migrator;`);
     await adminPool.query(`GRANT USAGE, CREATE ON SCHEMA public TO syc_migrator;`);
     await adminPool.query(`GRANT USAGE ON SCHEMA public TO syc_app;`);
@@ -415,22 +425,36 @@ export async function runBootstrapProdDb(): Promise<void> {
   const adminUrl = process.env.POSTGRES_ADMIN_URL;
   const migratorPassword = process.env.SYC_MIGRATOR_PASSWORD;
   const appPassword = process.env.SYC_APP_PASSWORD;
+  const directMigratorUrl = process.env.DATABASE_MIGRATOR_URL;
+  const directAppUrl = process.env.DATABASE_URL;
 
-  if (!adminUrl || !migratorPassword || !appPassword) {
-    throw new Error(
-      "Missing required env vars: POSTGRES_ADMIN_URL, SYC_MIGRATOR_PASSWORD, SYC_APP_PASSWORD",
+  let migratorUrl: string;
+  let appUrl: string;
+
+  if (!adminUrl && directMigratorUrl && directAppUrl) {
+    // Managed Postgres mode when admin credentials are not provided
+    console.log(
+      "[bootstrap-prod-db] Using explicit DATABASE_MIGRATOR_URL and DATABASE_URL (managed Postgres mode).",
     );
-  }
-  if (migratorPassword.length < 16 || appPassword.length < 16) {
-    throw new Error(
-      "SYC_MIGRATOR_PASSWORD and SYC_APP_PASSWORD must be at least 16 characters long",
-    );
-  }
+    migratorUrl = directMigratorUrl;
+    appUrl = directAppUrl;
+  } else {
+    if (!adminUrl || !migratorPassword || !appPassword) {
+      throw new Error(
+        "Missing required env vars: provide either (DATABASE_MIGRATOR_URL + DATABASE_URL) or (POSTGRES_ADMIN_URL + SYC_MIGRATOR_PASSWORD + SYC_APP_PASSWORD)",
+      );
+    }
+    if (migratorPassword.length < 16 || appPassword.length < 16) {
+      throw new Error(
+        "SYC_MIGRATOR_PASSWORD and SYC_APP_PASSWORD must be at least 16 characters long",
+      );
+    }
 
-  await bootstrapRoles(adminUrl, migratorPassword, appPassword);
+    await bootstrapRoles(adminUrl, migratorPassword, appPassword);
 
-  const migratorUrl = withCredentials(adminUrl, "syc_migrator", migratorPassword);
-  const appUrl = withCredentials(adminUrl, "syc_app", appPassword);
+    migratorUrl = withCredentials(adminUrl, "syc_migrator", migratorPassword);
+    appUrl = withCredentials(adminUrl, "syc_app", appPassword);
+  }
 
   await runMigrations(migratorUrl);
 

@@ -48,6 +48,7 @@ export async function assertUnprivilegedDbConnection(
     !row ||
     row.rolname === "syc_migrator" ||
     row.rolname === "postgres" ||
+    row.rolname === "neondb_owner" ||
     row.rolsuper ||
     row.rolbypassrls
   ) {

@@ -123,7 +123,7 @@ export function AppShell({
                   href="/discover"
                   className="hidden sm:inline-flex items-center rounded-full bg-[#1D3B2F] px-4 py-2 text-[14px] font-bold text-[#F3ECE1] hover:bg-[#152D23] min-h-[40px]"
                 >
-                  Explorer librement
+                  Explore freely
                 </Link>
               </div>
             )}

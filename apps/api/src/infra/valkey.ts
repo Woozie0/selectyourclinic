@@ -6,11 +6,13 @@ let valkeyClient: Redis | null = null;
 export function getValkey(): Redis {
   if (!valkeyClient) {
     const env = getEnv();
+    const isTls = env.REDIS_URL.startsWith("rediss://");
     valkeyClient = new Redis(env.REDIS_URL, {
-      family: 0,
+      family: isTls ? 4 : 0,
       maxRetriesPerRequest: 2,
-      enableReadyCheck: true,
+      enableReadyCheck: !isTls,
       lazyConnect: false,
+      ...(isTls ? { tls: {} } : {}),
     });
   }
   return valkeyClient;

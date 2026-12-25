@@ -351,7 +351,7 @@ function SwipeableDeckCard({
             className="lg:hidden inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#A4522C] underline underline-offset-4 pt-1 cursor-pointer"
           >
             <Info className="h-4 w-4" aria-hidden="true" />
-            Voir le dossier complet
+            View full clinic profile
           </button>
         </div>
       </Card>

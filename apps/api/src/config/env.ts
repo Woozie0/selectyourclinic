@@ -36,6 +36,7 @@ const EnvSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   DATABASE_URL: z.string().min(1),
+  DATABASE_URL_UNPOOLED: z.string().optional().default(""),
   DATABASE_MIGRATOR_URL: z.string().optional().default(""),
   REDIS_URL: z.string().min(1),
   S3_ENDPOINT: z.string().url(),

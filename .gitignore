@@ -40,3 +40,7 @@ tmp/
 .tmp_*/
 quarantine/
 qa-*.png
+.neon
+.netlify/
+.agents/
+.claude/

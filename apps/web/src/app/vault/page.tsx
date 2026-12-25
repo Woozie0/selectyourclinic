@@ -207,7 +207,7 @@ function VaultWorkspace() {
           href="/consultant-chat?openCamera=1"
           className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1D3B2F] px-5 py-2.5 text-[14px] font-semibold text-[#F3ECE1] hover:bg-[#152D24] transition"
         >
-          Prendre des photos dans le chat
+          Take photos in chat
         </a>
       </div>
 
