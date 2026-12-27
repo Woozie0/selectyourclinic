@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { and, eq } from "drizzle-orm";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import type { UserRole } from "@syc/shared-types";
 import type { AppEnv } from "../../config/env.js";
@@ -52,6 +53,51 @@ import {
 import { writeAuditLog, writeSystemAuditLog } from "../audit/audit.service.js";
 
 const REFRESH_TTL_SECONDS = 7 * 24 * 3600; // 7 days
+const GOOGLE_OAUTH_STATE_TTL_SECONDS = 600; // 10 minutes
+const GOOGLE_JWKS = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/oauth2/v3/certs"),
+);
+
+function sanitizeNextPath(raw: string | undefined): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return "/discover";
+  }
+  return raw;
+}
+
+function resolveAllowedPublicOrigin(
+  headerValue: string | string[] | undefined,
+  env: AppEnv,
+): string {
+  const candidate = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  if (candidate) {
+    const normalized = candidate.trim().replace(/\/+$/, "");
+    if (env.CORS_ALLOWED_ORIGINS.includes(normalized)) {
+      return normalized;
+    }
+  }
+  return env.CORS_ALLOWED_ORIGINS[0] ?? "http://localhost:3000";
+}
+
+function splitGoogleName(
+  givenName: unknown,
+  familyName: unknown,
+  fullName: unknown,
+): { firstName: string; lastName: string } {
+  const g = typeof givenName === "string" ? givenName.trim() : "";
+  const f = typeof familyName === "string" ? familyName.trim() : "";
+  if (g.length >= 2 && f.length >= 2) {
+    return { firstName: g.slice(0, 80), lastName: f.slice(0, 80) };
+  }
+  const full = typeof fullName === "string" ? fullName.trim() : "";
+  const parts = full.split(/\s+/).filter(Boolean);
+  const first = (g || parts[0] || "Patient").slice(0, 80);
+  const last = (f || parts.slice(1).join(" ") || "Member").slice(0, 80);
+  return {
+    firstName: first.length >= 2 ? first : "Patient",
+    lastName: last.length >= 2 ? last : "Member",
+  };
+}
 
 const PRIVILEGED_ROLES: ReadonlySet<UserRole> = new Set([
   "CLINIC_ADMIN",
@@ -1331,6 +1377,377 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
         });
 
         return { accessToken, mfaVerified: true as const };
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/auth/google/status — Check if Google OAuth is configured
+    // -------------------------------------------------------------------------
+    app.get(
+      "/google/status",
+      {
+        schema: {
+          tags: ["Auth"],
+          summary: "Check whether Google OAuth sign-in is enabled",
+          response: {
+            200: z.object({ enabled: z.boolean() }),
+          },
+        },
+      },
+      async () => ({
+        enabled: Boolean(
+          deps.env.GOOGLE_CLIENT_ID && deps.env.GOOGLE_CLIENT_SECRET,
+        ),
+      }),
+    );
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/auth/google/start — Initiate Google OAuth 2.0 + PKCE flow
+    // -------------------------------------------------------------------------
+    app.get(
+      "/google/start",
+      {
+        schema: {
+          tags: ["Auth"],
+          summary: "Start Google OAuth 2.0 + OIDC PKCE sign-in",
+          querystring: z.object({
+            next: z.string().max(300).optional(),
+          }),
+        },
+      },
+      async (req, reply) => {
+        const publicOrigin = resolveAllowedPublicOrigin(
+          req.headers["x-syc-public-origin"],
+          deps.env,
+        );
+        if (!deps.env.GOOGLE_CLIENT_ID || !deps.env.GOOGLE_CLIENT_SECRET) {
+          return reply.redirect(
+            `${publicOrigin}/login?error=google_not_configured`,
+            302,
+          );
+        }
+
+        const valkey = getValkey();
+        await enforceRateLimit(
+          valkey,
+          reply,
+          `oauth_google_start:${req.ip}`,
+          30,
+          60,
+        );
+
+        const nextPath = sanitizeNextPath(req.query.next);
+        const redirectUri =
+          deps.env.GOOGLE_REDIRECT_URI ||
+          `${publicOrigin}/api/v1/auth/google/callback`;
+        const state = randomBytes(32).toString("base64url");
+        const nonce = randomBytes(24).toString("base64url");
+        const codeVerifier = randomBytes(32).toString("base64url");
+        const codeChallenge = createHash("sha256")
+          .update(codeVerifier, "utf8")
+          .digest("base64url");
+
+        await valkey.set(
+          `oauth:google:state:${state}`,
+          JSON.stringify({
+            codeVerifier,
+            nonce,
+            redirectUri,
+            publicOrigin,
+            nextPath,
+          }),
+          "EX",
+          GOOGLE_OAUTH_STATE_TTL_SECONDS,
+        );
+
+        const authorizeUrl = new URL(
+          "https://accounts.google.com/o/oauth2/v2/auth",
+        );
+        authorizeUrl.searchParams.set("client_id", deps.env.GOOGLE_CLIENT_ID);
+        authorizeUrl.searchParams.set("redirect_uri", redirectUri);
+        authorizeUrl.searchParams.set("response_type", "code");
+        authorizeUrl.searchParams.set("scope", "openid email profile");
+        authorizeUrl.searchParams.set("state", state);
+        authorizeUrl.searchParams.set("nonce", nonce);
+        authorizeUrl.searchParams.set("code_challenge", codeChallenge);
+        authorizeUrl.searchParams.set("code_challenge_method", "S256");
+        authorizeUrl.searchParams.set("prompt", "select_account");
+
+        return reply.redirect(authorizeUrl.toString(), 302);
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/auth/google/callback — Exchange code, verify OIDC id_token, issue session
+    // -------------------------------------------------------------------------
+    app.get(
+      "/google/callback",
+      {
+        schema: {
+          tags: ["Auth"],
+          summary: "Handle Google OAuth 2.0 callback",
+          querystring: z.object({
+            code: z.string().optional(),
+            state: z.string().optional(),
+            error: z.string().optional(),
+          }),
+        },
+      },
+      async (req, reply) => {
+        const fallbackOrigin = resolveAllowedPublicOrigin(
+          req.headers["x-syc-public-origin"],
+          deps.env,
+        );
+        if (!deps.env.GOOGLE_CLIENT_ID || !deps.env.GOOGLE_CLIENT_SECRET) {
+          return reply.redirect(
+            `${fallbackOrigin}/login?error=google_not_configured`,
+            302,
+          );
+        }
+
+        const state = req.query.state;
+        if (!state) {
+          return reply.redirect(
+            `${fallbackOrigin}/login?error=google_session_expired`,
+            302,
+          );
+        }
+
+        const valkey = getValkey();
+        const stateKey = `oauth:google:state:${state}`;
+        const rawState = await valkey.get(stateKey);
+        await valkey.del(stateKey); // Single-use anti-replay
+
+        if (!rawState) {
+          return reply.redirect(
+            `${fallbackOrigin}/login?error=google_session_expired`,
+            302,
+          );
+        }
+
+        let saved: {
+          codeVerifier: string;
+          nonce: string;
+          redirectUri: string;
+          publicOrigin: string;
+          nextPath: string;
+        };
+        try {
+          saved = JSON.parse(rawState);
+        } catch {
+          return reply.redirect(
+            `${fallbackOrigin}/login?error=google_session_expired`,
+            302,
+          );
+        }
+
+        const publicOrigin = saved.publicOrigin || fallbackOrigin;
+
+        if (req.query.error || !req.query.code) {
+          return reply.redirect(
+            `${publicOrigin}/login?error=google_canceled`,
+            302,
+          );
+        }
+
+        try {
+          // 1. Exchange authorization code + PKCE verifier for Google tokens
+          const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              code: req.query.code,
+              client_id: deps.env.GOOGLE_CLIENT_ID,
+              client_secret: deps.env.GOOGLE_CLIENT_SECRET,
+              redirect_uri: saved.redirectUri,
+              grant_type: "authorization_code",
+              code_verifier: saved.codeVerifier,
+            }),
+          });
+
+          if (!tokenRes.ok) {
+            req.log.warn(
+              { status: tokenRes.status },
+              "Google OAuth token exchange failed",
+            );
+            return reply.redirect(
+              `${publicOrigin}/login?error=google_failed`,
+              302,
+            );
+          }
+
+          const tokenJson = (await tokenRes.json()) as { id_token?: string };
+          if (!tokenJson.id_token) {
+            return reply.redirect(
+              `${publicOrigin}/login?error=google_failed`,
+              302,
+            );
+          }
+
+          // 2. Cryptographically verify Google OIDC id_token against official JWKS
+          const { payload } = await jwtVerify(tokenJson.id_token, GOOGLE_JWKS, {
+            issuer: ["https://accounts.google.com", "accounts.google.com"],
+            audience: deps.env.GOOGLE_CLIENT_ID,
+          });
+
+          if (
+            payload.nonce !== saved.nonce ||
+            payload.email_verified !== true ||
+            typeof payload.email !== "string"
+          ) {
+            return reply.redirect(
+              `${publicOrigin}/login?error=google_unverified_email`,
+              302,
+            );
+          }
+
+          const emailNormalized = payload.email.trim().toLowerCase();
+          const emailBlindIdx = computeBlindIndex(
+            emailNormalized,
+            deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
+          );
+
+          // 3. Find existing user by email blind index, or provision a new PATIENT
+          let user = await withDbContext(
+            {
+              userId: "00000000-0000-0000-0000-000000000000",
+              role: "PLATFORM_ADMIN",
+            },
+            async (tx) => {
+              const [found] = await tx
+                .select()
+                .from(users)
+                .where(eq(users.emailBlindIdx, emailBlindIdx))
+                .limit(1);
+              return found ?? null;
+            },
+          );
+
+          let isNewPatient = false;
+
+          if (!user) {
+            isNewPatient = true;
+            const randomPasswordHash = await hashPassword(
+              randomBytes(32).toString("base64url"),
+            );
+            const { firstName, lastName } = splitGoogleName(
+              payload.given_name,
+              payload.family_name,
+              payload.name,
+            );
+
+            const newUserId = randomUUID();
+            const newPatientProfileId = randomUUID();
+            const { plaintextKey: dek, wrapped } =
+              await deps.envelopeCrypto.generateWrappedForPatient(
+                newPatientProfileId,
+              );
+            const encryptedPhi = deps.envelopeCrypto.encryptPhiWithDek(
+              newPatientProfileId,
+              dek,
+              {
+                firstName,
+                lastName,
+              },
+            );
+            dek.fill(0);
+
+            const createdUser = await withDbContext(
+              { userId: newUserId, role: "PATIENT" },
+              async (tx) => {
+                const [u] = await tx
+                  .insert(users)
+                  .values({
+                    id: newUserId,
+                    role: "PATIENT",
+                    emailNormalized,
+                    emailBlindIdx,
+                    phoneBlindIdx: null,
+                    passwordHash: randomPasswordHash,
+                    isActive: true,
+                  })
+                  .returning();
+
+                await tx.insert(patientProfiles).values({
+                  id: newPatientProfileId,
+                  userId: newUserId,
+                  ...encryptedPhi,
+                  phoneBlindIdx: null,
+                  preferredLocale: "en",
+                  countryCode: "GB",
+                  emailNotificationsOptIn: false,
+                  emailPromptDismissedAt: new Date(),
+                });
+
+                await deps.envelopeCrypto.saveWrappedPatientKey(
+                  tx,
+                  newPatientProfileId,
+                  wrapped,
+                );
+
+                return u!;
+              },
+            );
+
+            user = createdUser;
+          } else if (!user.isActive) {
+            return reply.redirect(
+              `${publicOrigin}/login?error=account_disabled`,
+              302,
+            );
+          }
+
+          // 4. Create refresh session & set HttpOnly refresh cookie
+          const refreshToken = generateOpaqueRefreshToken();
+          const refreshHash = sha256Hex(refreshToken);
+          const familyId = randomUUID();
+          const expiresAt = new Date(Date.now() + REFRESH_TTL_SECONDS * 1000);
+
+          const sessionId = await withDbContext(
+            {
+              userId: "00000000-0000-0000-0000-000000000000",
+              role: "PLATFORM_ADMIN",
+            },
+            async (tx) => {
+              const [sess] = await tx
+                .insert(userSessions)
+                .values({
+                  userId: user.id,
+                  refreshTokenHash: refreshHash,
+                  familyId,
+                  mfaVerified: false,
+                  expiresAt,
+                })
+                .returning({ id: userSessions.id });
+              return sess!.id;
+            },
+          );
+
+          await writeSystemAuditLog({
+            actorUserId: user.id,
+            actorRole: user.role,
+            action: "AUTH_LOGIN_SUCCESS",
+            resourceType: "auth_session",
+            resourceId: sessionId,
+            clinicId: null,
+            metadata: { provider: "google", isNewPatient },
+          });
+
+          setRefreshCookie(reply, deps.env, refreshToken);
+
+          // Privileged roles still go through mandatory 2FA TOTP verification
+          if (PRIVILEGED_ROLES.has(user.role)) {
+            return reply.redirect(`${publicOrigin}/mfa/challenge`, 302);
+          }
+
+          return reply.redirect(`${publicOrigin}${saved.nextPath}`, 302);
+        } catch (err) {
+          req.log.error({ err }, "Google OAuth callback failed");
+          return reply.redirect(
+            `${publicOrigin}/login?error=google_failed`,
+            302,
+          );
+        }
       },
     );
   };

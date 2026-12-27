@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
 import { Button } from "@/design-system";
 import { ApiError, type AuthUserSummary } from "@/lib/api-client";
@@ -12,6 +12,7 @@ export interface PatientAuthFormProps {
   allowModeSwitch?: boolean;
   submitRegisterLabel?: string;
   submitLoginLabel?: string;
+  googleNextPath?: string;
   onSuccess: (user: AuthUserSummary, mode: "register" | "login") => Promise<void> | void;
 }
 
@@ -20,10 +21,41 @@ export function PatientAuthForm({
   allowModeSwitch = true,
   submitRegisterLabel = "Create my free access",
   submitLoginLabel = "Sign in",
+  googleNextPath = "/discover",
   onSuccess,
 }: PatientAuthFormProps) {
   const { registerPatient, login } = useAuth();
   const [mode, setMode] = useState<"register" | "login">(initialMode);
+  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/auth/google/status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { enabled: false }))
+      .then((data: { enabled?: boolean }) => {
+        if (active) setGoogleEnabled(Boolean(data.enabled));
+      })
+      .catch(() => {
+        if (active) setGoogleEnabled(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function handleGoogleContinue() {
+    setFormError(null);
+    if (googleEnabled === false) {
+      setFormError(
+        "Google sign-in is being activated right now — please use the quick 15-second form below.",
+      );
+      return;
+    }
+    setGoogleRedirecting(true);
+    const nextParam = encodeURIComponent(googleNextPath || "/discover");
+    window.location.href = `/api/v1/auth/google/start?next=${nextParam}`;
+  }
 
   // Register fields (phone-first, no email required)
   const [firstName, setFirstName] = useState("");
@@ -137,6 +169,43 @@ export function PatientAuthForm({
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <button
+        type="button"
+        onClick={handleGoogleContinue}
+        disabled={googleRedirecting}
+        className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-full border border-[#1D3B2F]/22 bg-[#FFFDF8] px-5 py-2.5 text-[15px] font-semibold text-[#1D3B2F] hover:bg-[#F3ECE1]/70 hover:border-[#1D3B2F]/45 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+      >
+        <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" aria-hidden="true">
+          <path
+            fill="#4285F4"
+            d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+          />
+          <path
+            fill="#34A853"
+            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+          />
+        </svg>
+        <span>
+          {googleRedirecting ? "Connecting to Google…" : "Continue with Google"}
+        </span>
+      </button>
+
+      <div className="relative flex items-center py-0.5">
+        <div className="flex-grow border-t border-[#1D3B2F]/14" />
+        <span className="mx-3 shrink-0 text-[12px] font-medium uppercase tracking-wider text-[#3F594E]">
+          or with phone
+        </span>
+        <div className="flex-grow border-t border-[#1D3B2F]/14" />
+      </div>
+
       {formError && (
         <div
           role="alert"

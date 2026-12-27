@@ -7,8 +7,11 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Camera, CheckCircle2, Lock, Paperclip, Send } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
 import { AppShell } from "@/components/AppShell";
+import { BlurredPriceReveal } from "@/components/BlurredPriceReveal";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
 import { SecureChatPhoto } from "@/components/SecureChatPhoto";
+import { TreatmentJourneyTracker } from "@/components/TreatmentJourneyTracker";
+import { VisualDentalPlan } from "@/components/VisualDentalPlan";
 import { Badge, Button, Card, ClinicLogo, Skeleton, useToast } from "@/design-system";
 import { ChatCameraModal } from "@/features/dental-camera/ChatCameraModal";
 import { getDentalAngleLabel } from "@/features/dental-camera/protocol";
@@ -275,63 +278,30 @@ function MatchChatWorkspace() {
       </div>
 
       {matchHeader &&
-        !matchHeader.pricingLocked &&
-        (matchHeader.offers.length > 0 ||
-          (matchHeader.indicativeRange &&
-            matchHeader.indicativeRange.priceMinEur !== undefined)) && (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
-          >
-            <Card surface="soft-sage" className="p-4 md:p-5 space-y-2.5">
-              {matchHeader.offers[0] ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[13px] font-bold uppercase tracking-wide text-[#1D3B2F]">
-                      <CheckCircle2 className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
-                      Confirmed proposal received
-                    </span>
-                    <span className="tabular-price text-[24px] font-extrabold text-[#1D3B2F]">
-                      €{matchHeader.offers[0].confirmedPriceEur.toLocaleString("en-US")}
-                    </span>
-                  </div>
-                  <p className="text-[14px] text-[#1D3B2F]">
-                    {matchHeader.offers[0].stayDays} days ·{" "}
-                    {matchHeader.offers[0].visitsCount} visits ·{" "}
-                    {matchHeader.offers[0].aftercareProtocol}
-                  </p>
-                </>
-              ) : (
-                matchHeader.indicativeRange &&
-                matchHeader.indicativeRange.priceMinEur !== undefined &&
-                matchHeader.indicativeRange.priceMaxEur !== undefined && (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <span className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wide text-[#A4522C]">
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Pricing unlocked
-                      </span>
-                      <p className="text-[13px] text-[#3F594E] mt-0.5">
-                        {matchHeader.indicativeRange.stayDaysMin}–
-                        {matchHeader.indicativeRange.stayDaysMax} days ·{" "}
-                        {matchHeader.indicativeRange.visitsCount} visits · Final
-                        price confirmed directly by the clinic.
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="tabular-price text-[22px] font-extrabold text-[#1D3B2F]">
-                        €{matchHeader.indicativeRange.priceMinEur.toLocaleString("en-US")}{" "}
-                        – €
-                        {matchHeader.indicativeRange.priceMaxEur.toLocaleString("en-US")}
-                      </span>
-                    </div>
-                  </div>
-                )
-              )}
-            </Card>
-          </motion.div>
-        )}
+        (matchHeader.pricingLocked || matchHeader.offers.length === 0 ? (
+          <BlurredPriceReveal
+            variant="card"
+            matchState={matchHeader.state}
+            caption="Personalized plan & price revealed after your consultation"
+          />
+        ) : (
+          <div className="space-y-4">
+            {matchHeader.offers[0] && (
+              <VisualDentalPlan
+                offer={matchHeader.offers[0]}
+                clinicName={matchHeader.clinicName}
+              />
+            )}
+            <TreatmentJourneyTracker
+              matchId={matchHeader.id}
+              clinicName={matchHeader.clinicName}
+              matchState={matchHeader.state}
+              stayDays={matchHeader.offers[0]?.stayDays}
+              visitsCount={matchHeader.offers[0]?.visitsCount}
+              aftercareProtocol={matchHeader.offers[0]?.aftercareProtocol}
+            />
+          </div>
+        ))}
 
       <Card
         surface="warm-white"

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Lock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { BlurredPriceReveal } from "@/components/BlurredPriceReveal";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
 import {
   Badge,
@@ -139,10 +140,10 @@ function CompareView() {
                   </div>
                 ) : (
                   <div className="pt-2 border-t border-[#1D3B2F]/10">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-2.5 py-1 text-[12px] font-semibold text-[#A4522C]">
-                      <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>Pricing unlocked after match</span>
-                    </span>
+                    <BlurredPriceReveal
+                      variant="compact"
+                      caption="Revealed after consultation"
+                    />
                   </div>
                 )}
 

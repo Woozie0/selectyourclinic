@@ -100,6 +100,9 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .default("SelectYourClinic Dental Consultant"),
+  GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
+  GOOGLE_REDIRECT_URI: z.string().optional().default(""),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

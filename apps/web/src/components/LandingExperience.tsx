@@ -150,7 +150,7 @@ const COMPARISON_ROWS = [
   {
     topic: "Pricing clarity",
     alone: "Confusing bait prices before anyone explains visits or aftercare.",
-    syc: "Compare stay length, visits & aftercare first; unlock indicative ranges & confirmed offers on match.",
+    syc: "Compare clinical quality & aftercare first; personalized pricing is revealed only after your consultation.",
   },
   {
     topic: "Medical privacy",
@@ -329,7 +329,8 @@ export function LandingExperience({
                 {clinicsWithLogos.length || 12} audited dental clinics
               </strong>{" "}
               based strictly on your needs — transparent stay length, visits,
-              remote aftercare, and pricing unlocked the moment you match.
+              remote aftercare, and personalized pricing revealed after your
+              consultation.
             </motion.p>
 
             {/* Quick Scannable Trust Chips */}
@@ -524,8 +525,8 @@ export function LandingExperience({
             {
               step: "03",
               icon: Unlock,
-              title: "Unlock pricing & chat",
-              body: "Match with your favorite clinics to unlock transparent price ranges, confirmed offers, and encrypted chat.",
+              title: "Consult & see your real price",
+              body: "Chat directly, share dental photos securely, and receive your personalized visual treatment plan and confirmed price.",
             },
           ].map((item, idx) => {
             const Icon = item.icon;

@@ -160,6 +160,19 @@ export function middleware(request: NextRequest) {
 
   // 2. Runtime proxy rewrites for API & Health (works cleanly across Docker standalone / env switches)
   if (pathname.startsWith("/api/v1/") || pathname.startsWith("/health/")) {
+    const forwardedProto =
+      request.headers.get("x-forwarded-proto") ??
+      request.nextUrl.protocol.replace(":", "");
+    const forwardedHost =
+      request.headers.get("x-forwarded-host") ??
+      request.headers.get("host") ??
+      request.nextUrl.host;
+    if (forwardedHost) {
+      requestHeaders.set(
+        "x-syc-public-origin",
+        `${forwardedProto}://${forwardedHost}`,
+      );
+    }
     const res = NextResponse.rewrite(
       new URL(`${pathname}${search}`, apiOrigin),
       { request: { headers: requestHeaders } },

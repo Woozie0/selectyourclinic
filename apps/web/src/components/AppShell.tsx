@@ -12,6 +12,8 @@ import {
   LogIn,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { NetworkStatusBanner } from "./NetworkStatusBanner";
+import { NotificationBell } from "./NotificationBell";
 
 const NAV_ITEMS = [
   { href: "/discover", label: "Explore", icon: Compass },
@@ -50,6 +52,7 @@ export function AppShell({
 
   return (
     <div className="min-h-dvh flex flex-col bg-[#F3ECE1] text-[#1D3B2F]">
+      <NetworkStatusBanner />
       {/* Header: compact 56px on mobile, spacious 72px on desktop */}
       {!hideHeader && (
         <header className="sticky top-0 z-30 bg-[#F3ECE1]/95 backdrop-blur-sm border-b border-[#1D3B2F]/12 safe-top-pad">
@@ -101,18 +104,21 @@ export function AppShell({
           {/* Right actions */}
           <div className="flex items-center gap-2">
             {!isHydrating && isAuthenticated ? (
-              <Link
-                href="/settings/privacy"
-                className={[
-                  "inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[14px] font-semibold border transition-colors min-h-[40px]",
-                  pathname.startsWith("/settings")
-                    ? "bg-[#1D3B2F] text-[#F3ECE1] border-[#1D3B2F]"
-                    : "bg-[#FFFDF8] text-[#1D3B2F] border-[#1D3B2F]/20 hover:border-[#1D3B2F]",
-                ].join(" ")}
-              >
-                <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">Privacy & Profile</span>
-              </Link>
+              <>
+                <NotificationBell />
+                <Link
+                  href="/settings/privacy"
+                  className={[
+                    "inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[14px] font-semibold border transition-colors min-h-[40px]",
+                    pathname.startsWith("/settings")
+                      ? "bg-[#1D3B2F] text-[#F3ECE1] border-[#1D3B2F]"
+                      : "bg-[#FFFDF8] text-[#1D3B2F] border-[#1D3B2F]/20 hover:border-[#1D3B2F]",
+                  ].join(" ")}
+                >
+                  <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Privacy & Profile</span>
+                </Link>
+              </>
             ) : (
               <div className="flex items-center gap-2">
                 <Link

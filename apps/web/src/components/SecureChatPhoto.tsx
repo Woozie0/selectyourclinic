@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Image as ImageIcon, Lock } from "lucide-react";
+import { Image as ImageIcon, Lock, ZoomIn } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
 import { getDentalAngleLabel } from "@/features/dental-camera/protocol";
 import { apiRequest } from "@/lib/api-client";
+import { ZoomablePhotoViewer } from "./ZoomablePhotoViewer";
 
 interface SecureChatPhotoProps {
   fileId: string;
@@ -21,6 +22,8 @@ export function SecureChatPhoto({
 }: SecureChatPhotoProps) {
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -39,12 +42,16 @@ export function SecureChatPhoto({
 
   const label = angle ? getDentalAngleLabel(angle) : "Encrypted photo";
 
-  async function handleOpenFull() {
+  async function handleOpenZoomViewer() {
     try {
       const res = await apiRequest<{ url: string }>(downloadUrlEndpoint);
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      setViewerUrl(res.url);
+      setViewerOpen(true);
     } catch {
-      // Ignore transient failure
+      if (signedUrl) {
+        setViewerUrl(signedUrl);
+        setViewerOpen(true);
+      }
     }
   }
 
@@ -53,22 +60,25 @@ export function SecureChatPhoto({
       {signedUrl && !failed ? (
         <button
           type="button"
-          onClick={() => void handleOpenFull()}
-          className="block overflow-hidden rounded-xl border border-white/15 bg-black/15 cursor-pointer group focus:outline-none"
-          aria-label={`Open ${label} full size`}
+          onClick={() => void handleOpenZoomViewer()}
+          className="relative block overflow-hidden rounded-xl border border-white/15 bg-black/15 cursor-pointer group focus:outline-none"
+          aria-label={`Inspect ${label} full size`}
         >
           <img
             src={signedUrl}
             alt={label}
             data-testid="chat-secure-thumbnail"
             onError={() => setFailed(true)}
-            className="h-36 w-48 object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+            className="h-36 w-48 object-cover transition-transform duration-200 group-hover:scale-[1.03]"
           />
+          <span className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#1D3B2F]/80 text-[#F3ECE1] backdrop-blur-xs opacity-90 group-hover:opacity-100 transition-opacity">
+            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
         </button>
       ) : (
         <button
           type="button"
-          onClick={() => void handleOpenFull()}
+          onClick={() => void handleOpenZoomViewer()}
           className={[
             "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-semibold transition cursor-pointer",
             isOwnMessage
@@ -77,7 +87,7 @@ export function SecureChatPhoto({
           ].join(" ")}
         >
           <ImageIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{label} · View (60s secure link)</span>
+          <span>{label} · Tap to inspect</span>
         </button>
       )}
 
@@ -90,6 +100,14 @@ export function SecureChatPhoto({
         <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label} · Encrypted vault (60s)</span>
       </p>
+
+      <ZoomablePhotoViewer
+        open={viewerOpen}
+        src={viewerUrl}
+        alt={label}
+        caption="Encrypted medical vault · EXIF/GPS stripped"
+        onClose={() => setViewerOpen(false)}
+      />
     </div>
   );
 }

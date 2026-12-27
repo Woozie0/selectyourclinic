@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { BlurredPriceReveal } from "@/components/BlurredPriceReveal";
 import { PatientAuthForm } from "@/components/PatientAuthForm";
 import {
   Badge,
@@ -173,15 +174,10 @@ function ClinicDossierPanel({ clinic }: { clinic: MatchItem }) {
       </div>
 
       {/* Pricing Lock Banner (zero prices shown before official Match) */}
-      <div className="rounded-2xl border border-[#C4693F]/28 bg-[#F3ECE1] p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-[14px] font-semibold text-[#A4522C]">
-          <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Pricing unlocked after match</span>
-        </div>
-        <span className="text-[12px] text-[#3F594E] hidden sm:inline">
-          100% free · No commitment
-        </span>
-      </div>
+      <BlurredPriceReveal
+        variant="compact"
+        caption="Revealed after your consultation"
+      />
 
       {clinic.indicativeRange && (
         <div className="rounded-2xl bg-[#F3ECE1] p-4 grid grid-cols-2 gap-3 text-[15px]">
@@ -294,10 +290,11 @@ function SwipeableDeckCard({
               <span className="h-2.5 w-2.5 rounded-full bg-[#C4693F] shrink-0" />
               Best fit · {clinic.suitabilityScore}%
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-2.5 py-1 text-[12px] font-semibold text-[#A4522C]">
-              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>Pricing unlocked after match</span>
-            </span>
+            <BlurredPriceReveal
+              variant="compact"
+              caption="Revealed after consultation"
+              className="flex-1 min-w-[200px]"
+            />
           </div>
 
           <div className="flex items-center gap-3.5 min-w-0">

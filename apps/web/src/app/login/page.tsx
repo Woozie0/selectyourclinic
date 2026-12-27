@@ -3,15 +3,34 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { AlertCircle } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PatientAuthForm } from "@/components/PatientAuthForm";
 import { Card, useToast } from "@/design-system";
 import { getDefaultHomeForUser } from "@/lib/role-routing";
 
+const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
+  google_canceled: "Google sign-in was canceled. You can try again anytime.",
+  google_not_configured:
+    "Google sign-in is being activated right now — please sign in with your phone or email below.",
+  google_session_expired:
+    "Your Google sign-in session expired. Please try again.",
+  google_unverified_email:
+    "Your Google account needs a verified email address to continue.",
+  account_disabled:
+    "This account is currently disabled. Please contact info@selectyourclinic.com.",
+  google_failed:
+    "We couldn't complete Google sign-in right now. Please try again or use phone/email.",
+};
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next");
+  const oauthErrorCode = searchParams.get("error");
+  const oauthErrorMessage = oauthErrorCode
+    ? (GOOGLE_ERROR_MESSAGES[oauthErrorCode] ?? null)
+    : null;
   const { pushToast } = useToast();
 
   return (
@@ -31,10 +50,21 @@ function LoginForm() {
           </p>
         </div>
 
+        {oauthErrorMessage && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-[#8C2D19]/35 bg-[#8C2D19]/8 p-3.5 text-[14px] text-[#8C2D19]"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{oauthErrorMessage}</span>
+          </div>
+        )}
+
         <PatientAuthForm
           initialMode="login"
           allowModeSwitch={false}
           submitLoginLabel="Sign in"
+          googleNextPath={nextPath || "/discover"}
           onSuccess={(signedInUser) => {
             const destination = getDefaultHomeForUser(signedInUser, nextPath);
             if (signedInUser.mfaRequired && !signedInUser.mfaVerified) {

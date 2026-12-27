@@ -12,6 +12,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { BlurredPriceReveal } from "@/components/BlurredPriceReveal";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
 import {
   Badge,
@@ -287,10 +288,10 @@ function MatchesWorkspace() {
                       </p>
                     </motion.div>
                   ) : (
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C4693F]/30 bg-[#F3ECE1] px-3 py-1.5 text-[13px] font-semibold text-[#A4522C]">
-                      <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Pricing unlocked after match</span>
-                    </div>
+                    <BlurredPriceReveal
+                      variant="compact"
+                      caption="Revealed after your consultation"
+                    />
                   )}
                 </div>
 
@@ -301,7 +302,7 @@ function MatchesWorkspace() {
                       onClick={() => void promoteToMatch(m.id)}
                     >
                       <CheckCircle2 className="h-4 w-4 inline mr-1.5" />
-                      Match &amp; unlock pricing
+                      Match &amp; start consultation
                     </Button>
                   ) : (
                     <Link href={`/matches/${m.id}`} className="flex-1">

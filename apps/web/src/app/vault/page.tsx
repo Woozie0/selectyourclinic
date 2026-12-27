@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
+import { ZoomablePhotoViewer } from "@/components/ZoomablePhotoViewer";
 import {
   Badge,
   Button,
@@ -61,6 +62,10 @@ function VaultWorkspace() {
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [pendingToggles, setPendingToggles] = useState<Record<string, boolean>>({});
+  const [viewerFile, setViewerFile] = useState<{
+    url: string;
+    label: string;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -115,12 +120,19 @@ function VaultWorkspace() {
     }
   }
 
-  async function openPresignedDownload(fileId: string) {
+  async function openPresignedDownload(file: MedicalFileRow) {
     try {
       const res = await apiRequest<{ url: string; expiresInSeconds: number }>(
-        `/api/v1/patients/me/medical-files/${fileId}/download-url`,
+        `/api/v1/patients/me/medical-files/${file.id}/download-url`,
       );
-      window.open(res.url, "_blank", "noopener,noreferrer");
+      if (file.mimeType.startsWith("image/")) {
+        setViewerFile({
+          url: res.url,
+          label: `${file.mimeType.replace("image/", "").toUpperCase()} · ${(file.sizeBytes / 1024).toFixed(0)} KB`,
+        });
+      } else {
+        window.open(res.url, "_blank", "noopener,noreferrer");
+      }
     } catch (err) {
       pushToast(
         err instanceof ApiError ? err.detail : "Could not generate download link.",
@@ -312,10 +324,10 @@ function VaultWorkspace() {
                       variant="secondary"
                       size="md"
                       className="shrink-0 whitespace-nowrap"
-                      onClick={() => void openPresignedDownload(f.id)}
+                      onClick={() => void openPresignedDownload(f)}
                     >
                       <Download className="h-4 w-4 inline mr-1.5" />
-                      60s Link
+                      {f.mimeType.startsWith("image/") ? "Inspect" : "60s Link"}
                     </Button>
                   </Card>
                 ))}
@@ -428,6 +440,13 @@ function VaultWorkspace() {
               </div>
             )}
           </div>
+          <ZoomablePhotoViewer
+            open={Boolean(viewerFile)}
+            src={viewerFile?.url ?? null}
+            alt={viewerFile?.label ?? "Medical photo"}
+            caption="Encrypted medical vault · EXIF/GPS stripped · 60s signed access"
+            onClose={() => setViewerFile(null)}
+          />
         </div>
       )}
     </div>

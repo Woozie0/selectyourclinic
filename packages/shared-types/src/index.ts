@@ -108,7 +108,6 @@ export interface ExtractedConciergeCriteria {
 }
 
 export const PRICING_UNLOCKED_MATCH_STATES = [
-  "MATCHED",
   "OFFER_SENT",
   "CONSULTATION_BOOKED",
 ] as const;
@@ -119,11 +118,7 @@ export type PricingUnlockedMatchState =
 export function isMatchStatePricingUnlocked(
   state: MatchState | null | undefined,
 ): boolean {
-  return (
-    state === "MATCHED" ||
-    state === "OFFER_SENT" ||
-    state === "CONSULTATION_BOOKED"
-  );
+  return state === "OFFER_SENT" || state === "CONSULTATION_BOOKED";
 }
 
 export interface DbActorContext {
