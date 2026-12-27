@@ -103,6 +103,24 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   GOOGLE_REDIRECT_URI: z.string().optional().default(""),
+  ADMIN_EMAILS: z
+    .string()
+    .default("mzrdwassim0@gmail.com")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ADMIN_PHONES: z
+    .string()
+    .default("+905519954439")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((s) => s.trim().replace(/[\s()-]/g, ""))
+        .filter(Boolean),
+    ),
 });
 
 export type AppEnv = z.infer<typeof EnvSchema>;

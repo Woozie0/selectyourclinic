@@ -415,7 +415,7 @@ export async function buildApp(
     },
   );
 
-  await app.register(createAdminRoutes(guards), {
+  await app.register(createAdminRoutes(guards, env), {
     prefix: "/api/v1/admin",
   });
 

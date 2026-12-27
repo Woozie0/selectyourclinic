@@ -1,42 +1,37 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Activity,
-  Building2,
-  CheckCircle2,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
-import { PortalShell } from "@/components/PortalShell";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
-import {
-  Badge,
-  Button,
-  Card,
-  ClinicLogo,
-  Modal,
-  Skeleton,
-  useToast,
-} from "@/design-system";
+import { Badge, Button, Card, Skeleton, useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
-import type { LogoSurfaceTone } from "@syc/shared-types";
+import { useAuth } from "@/lib/auth-context";
+import {
+  AdminUsersPanel,
+  type AdminUserRow,
+} from "@/features/admin/AdminUsersPanel";
+import {
+  AdminClinicsPanel,
+  type AdminClinicRow,
+} from "@/features/admin/AdminClinicsPanel";
+import {
+  AdminGuidesPanel,
+  AdminMatchesPanel,
+  AdminSystemPanel,
+} from "@/features/admin/AdminOperationsPanel";
+import { downloadCsv } from "@/features/admin/csv";
 
-interface AdminClinicRow {
-  id: string;
-  slug: string;
-  name: string;
-  legalName: string;
-  countryCode: string;
-  city: string;
-  district: string;
-  verificationStatus: "PENDING" | "VERIFIED" | "SUSPENDED";
-  logoUrl: string | null;
-  logoSurfaceTone: LogoSurfaceTone;
-  activePlanTier: "VERIFIED" | "GROWTH" | "PRIORITY" | null;
-  matchesCount: number;
-  creditBalance: number;
-  updatedAt: string;
+interface AdminOverviewMetrics {
+  totalUsers: number;
+  patientsCount: number;
+  clinicsCount: number;
+  verifiedClinicsCount: number;
+  totalMatches: number;
+  offersSentCount: number;
+  bookedCount: number;
+  activeSessionsCount: number;
 }
 
 interface AdminAuditLogRow {
@@ -51,45 +46,94 @@ interface AdminAuditLogRow {
   createdAt: string;
 }
 
-const ADMIN_NAV = [
-  {
-    href: "/admin",
-    label: "Platform Governance",
-    icon: ShieldCheck,
-    exact: true,
+type AdminSection =
+  | "users"
+  | "clinics"
+  | "matches"
+  | "guides"
+  | "system"
+  | "audit";
+
+const SMOOTH_SPRING = {
+  type: "spring" as const,
+  stiffness: 280,
+  damping: 28,
+  mass: 0.9,
+};
+
+const SNAPPY_SPRING = {
+  type: "spring" as const,
+  stiffness: 420,
+  damping: 32,
+  mass: 0.8,
+};
+
+const SECTION_META: Record<
+  AdminSection,
+  { title: string; accent: string; subtitle: string }
+> = {
+  users: {
+    title: "User",
+    accent: "directory",
+    subtitle: "Manage accounts, roles, clinic assignments, and active sessions.",
   },
-];
+  clinics: {
+    title: "Partner",
+    accent: "clinics",
+    subtitle:
+      "Onboard clinics, verify credentials, adjust B2B credits, and curate Concierge knowledge.",
+  },
+  matches: {
+    title: "Marketplace",
+    accent: "pipeline",
+    subtitle:
+      "Monitor patient matches, consultation progress, and confirmed offers.",
+  },
+  guides: {
+    title: "Patient",
+    accent: "guides",
+    subtitle:
+      "Configure consultant WhatsApp routing, availability, and active assignments.",
+  },
+  system: {
+    title: "System",
+    accent: "health",
+    subtitle: "Live infrastructure latency and external integration status.",
+  },
+  audit: {
+    title: "Security",
+    accent: "audit",
+    subtitle:
+      "Immutable log of authentication, moderation, and administrative actions.",
+  },
+};
 
 export default function AdminPortalPage() {
   return (
     <RequireRoleAuth allowedRoles={["PLATFORM_ADMIN"]}>
-      <PortalShell
-        portalLabel="Platform Governance"
-        roleLabel="Platform Admin"
-        navItems={ADMIN_NAV}
-      >
-        <AdminWorkspace />
-      </PortalShell>
+      <AdminConsole />
     </RequireRoleAuth>
   );
 }
 
-function AdminWorkspace() {
+function AdminConsole() {
+  const router = useRouter();
+  const reduced = useReducedMotion();
+  const { logout, user } = useAuth();
   const { pushToast } = useToast();
-  const [activeTab, setActiveTab] = useState<"clinics" | "audit">("clinics");
+  const [section, setSection] = useState<AdminSection>("users");
 
-  // Clinics state
+  // Overview KPIs
+  const [overview, setOverview] = useState<AdminOverviewMetrics | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Users & Clinics shared state
+  const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+
   const [clinics, setClinics] = useState<AdminClinicRow[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [loadingClinics, setLoadingClinics] = useState(true);
-  const [moderationTarget, setModerationTarget] = useState<{
-    clinic: AdminClinicRow;
-    nextStatus: "VERIFIED" | "SUSPENDED" | "PENDING";
-  } | null>(null);
-  const [moderationReason, setModerationReason] = useState(
-    "Verified credentials & accreditation review complete.",
-  );
-  const [savingModeration, setSavingModeration] = useState(false);
 
   // Audit logs state
   const [logs, setLogs] = useState<AdminAuditLogRow[]>([]);
@@ -97,19 +141,29 @@ function AdminWorkspace() {
   const [actionFilter, setActionFilter] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [offset, setOffset] = useState(0);
-  const limit = 20;
+  const limit = 25;
   const [loadingLogs, setLoadingLogs] = useState(false);
 
-  const loadClinics = useCallback(async () => {
+  const loadCoreData = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const res = await apiRequest<{ items: AdminClinicRow[] }>(
-        "/api/v1/admin/clinics",
-      );
-      setClinics(res.items);
+      const [ov, usr, cli] = await Promise.all([
+        apiRequest<AdminOverviewMetrics>("/api/v1/admin/overview"),
+        apiRequest<{ total: number; items: AdminUserRow[] }>(
+          "/api/v1/admin/users?limit=200",
+        ),
+        apiRequest<{ items: AdminClinicRow[] }>("/api/v1/admin/clinics"),
+      ]);
+      setOverview(ov);
+      setUsersList(usr.items);
+      setUsersTotal(usr.total);
+      setClinics(cli.items);
     } catch (err) {
       if (err instanceof ApiError) pushToast(err.detail, "error");
     } finally {
+      setLoadingUsers(false);
       setLoadingClinics(false);
+      setRefreshing(false);
     }
   }, [pushToast]);
 
@@ -136,401 +190,465 @@ function AdminWorkspace() {
   }, [offset, actionFilter, roleFilter, pushToast]);
 
   useEffect(() => {
-    void loadClinics();
-  }, [loadClinics]);
+    void loadCoreData();
+  }, [loadCoreData]);
 
   useEffect(() => {
-    if (activeTab === "audit") {
+    if (section === "audit") {
       void loadLogs();
     }
-  }, [activeTab, loadLogs]);
+  }, [section, loadLogs]);
 
-  async function confirmModeration() {
-    if (!moderationTarget) return;
-    setSavingModeration(true);
-    try {
-      const res = await apiRequest<{
-        id: string;
-        verificationStatus: "PENDING" | "VERIFIED" | "SUSPENDED";
-      }>(`/api/v1/admin/clinics/${moderationTarget.clinic.id}/verification`, {
-        method: "PATCH",
-        body: {
-          verificationStatus: moderationTarget.nextStatus,
-          ...(moderationReason.trim().length >= 3
-            ? { reason: moderationReason.trim() }
-            : {}),
-        },
-      });
-      setClinics((prev) =>
-        prev.map((c) =>
-          c.id === res.id ? { ...c, verificationStatus: res.verificationStatus } : c,
-        ),
-      );
-      pushToast(
-        `${moderationTarget.clinic.name} updated to ${res.verificationStatus}.`,
-        "success",
-      );
-      setModerationTarget(null);
-    } catch (err) {
-      if (err instanceof ApiError) pushToast(err.detail, "error");
-    } finally {
-      setSavingModeration(false);
-    }
+  async function handleLogout() {
+    await logout();
+    router.push("/login");
   }
 
-  const visibleClinics =
-    statusFilter === "ALL"
-      ? clinics
-      : clinics.filter((c) => c.verificationStatus === statusFilter);
+  function exportAuditCsv() {
+    downloadCsv(
+      `syc-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+      ["Timestamp", "Action", "Actor Role", "Resource Type", "Resource ID"],
+      logs.map((l) => [
+        l.createdAt,
+        l.action,
+        l.actorRole ?? "",
+        l.resourceType,
+        l.resourceId ?? "",
+      ]),
+    );
+  }
+
+  const navGroups: Array<{
+    heading: string;
+    items: Array<{ key: AdminSection; label: string; count?: number }>;
+  }> = [
+    {
+      heading: "Operations",
+      items: [
+        { key: "users", label: "Users", count: usersTotal },
+        { key: "clinics", label: "Clinics", count: clinics.length },
+        { key: "matches", label: "Matches & Offers" },
+        { key: "guides", label: "Patient Guides" },
+      ],
+    },
+    {
+      heading: "Governance",
+      items: [
+        { key: "system", label: "System Health" },
+        { key: "audit", label: "Audit Logs" },
+      ],
+    },
+  ];
+
+  const activeMeta = SECTION_META[section];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F] leading-tight">
-            Platform{" "}
-            <span className="font-editorial-italic text-[#A4522C] text-[1.06em]">
-              verification
-            </span>{" "}
-            &amp; security audit.
-          </h1>
-          <p className="text-[15px] text-[#3F594E] mt-1">
-            Approve or suspend clinic accreditation and inspect immutable audit trails (zero patient PHI exposed).
-          </p>
+    <div className="min-h-dvh bg-[#F3ECE1] text-[#1D3B2F] flex flex-col lg:flex-row">
+      {/* Desktop Left Sidebar — Fluid Evergreen Executive Rail */}
+      <aside className="hidden lg:flex lg:fixed lg:inset-y-0 lg:left-0 lg:w-[256px] lg:flex-col bg-[#1D3B2F] text-[#F3ECE1] border-r border-[#1D3B2F] z-30">
+        <div className="px-6 pt-7 pb-6 border-b border-[#F3ECE1]/10 space-y-4">
+          <Link href="/" className="inline-flex items-center">
+            <img
+              src="/brand/logo-dark.svg"
+              alt="select your clinic"
+              className="h-6 w-auto"
+            />
+          </Link>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-[#C4693F] motion-safe:animate-pulse"
+                aria-hidden="true"
+              />
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E89A73]">
+                Administration
+              </p>
+            </div>
+            <p className="text-[12.5px] text-[#F3ECE1]/70 truncate">
+              {user?.email ?? "Platform Admin"}
+            </p>
+          </div>
         </div>
 
-        <div className="inline-flex rounded-full bg-[#FFFDF8] border border-[#1D3B2F]/18 p-1 self-start">
+        <nav
+          aria-label="Admin sections"
+          className="flex-1 px-4 py-5 space-y-6 overflow-y-auto"
+        >
+          {navGroups.map((group) => (
+            <div key={group.heading} className="space-y-1.5">
+              <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F3ECE1]/45">
+                {group.heading}
+              </p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const active = section === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setSection(item.key)}
+                      className={[
+                        "relative w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-[14px] transition-colors cursor-pointer text-left",
+                        active
+                          ? "text-[#1D3B2F] font-semibold"
+                          : "text-[#F3ECE1]/80 hover:text-[#F3ECE1] font-medium",
+                      ].join(" ")}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="admin-sidebar-active"
+                          transition={reduced ? { duration: 0 } : SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-xl bg-[#F3ECE1] shadow-xs"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-2.5">
+                        <span
+                          className={[
+                            "h-1.5 w-1.5 rounded-full transition-all duration-200",
+                            active
+                              ? "bg-[#C4693F] scale-100 opacity-100"
+                              : "bg-[#E89A73] scale-50 opacity-0",
+                          ].join(" ")}
+                          aria-hidden="true"
+                        />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.count !== undefined && (
+                        <span
+                          className={[
+                            "relative z-10 text-[12px] tabular-price px-2 py-0.5 rounded-full transition-colors",
+                            active
+                              ? "bg-[#1D3B2F]/10 text-[#1D3B2F]"
+                              : "text-[#F3ECE1]/55",
+                          ].join(" ")}
+                        >
+                          {item.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="px-4 py-4 border-t border-[#F3ECE1]/10 space-y-2">
+          <Link
+            href="/discover"
+            className="block w-full text-center rounded-xl px-3 py-2 text-[13px] font-medium text-[#F3ECE1]/75 hover:bg-[#F3ECE1]/8 hover:text-[#F3ECE1] transition-colors"
+          >
+            Switch to Patient View
+          </Link>
           <button
             type="button"
-            onClick={() => setActiveTab("clinics")}
-            className={[
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors",
-              activeTab === "clinics"
-                ? "bg-[#1D3B2F] text-[#F3ECE1]"
-                : "text-[#1D3B2F]",
-            ].join(" ")}
+            onClick={handleLogout}
+            className="w-full rounded-xl border border-[#F3ECE1]/20 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/10 transition-colors cursor-pointer"
           >
-            <Building2 className="h-4 w-4" aria-hidden="true" />
-            <span>Clinics ({clinics.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("audit")}
-            className={[
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors",
-              activeTab === "audit"
-                ? "bg-[#1D3B2F] text-[#F3ECE1]"
-                : "text-[#1D3B2F]",
-            ].join(" ")}
-          >
-            <Activity className="h-4 w-4" aria-hidden="true" />
-            <span>Audit logs</span>
+            Sign out
           </button>
         </div>
-      </div>
+      </aside>
 
-      {activeTab === "clinics" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {(["ALL", "VERIFIED", "PENDING", "SUSPENDED"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatusFilter(s)}
-                className={[
-                  "rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
-                  statusFilter === s
-                    ? "bg-[#1D3B2F] text-[#F3ECE1]"
-                    : "bg-[#FFFDF8] border border-[#1D3B2F]/18 text-[#1D3B2F]",
-                ].join(" ")}
+      {/* Mobile Header + Fluid Horizontal Section Nav */}
+      <header className="sticky top-0 z-30 lg:hidden bg-[#1D3B2F] text-[#F3ECE1] safe-top-pad">
+        <div className="flex h-14 items-center justify-between px-4 border-b border-[#F3ECE1]/12">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="shrink-0">
+              <img
+                src="/brand/logo-dark.svg"
+                alt="select your clinic"
+                className="h-5 w-auto"
+              />
+            </Link>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#E89A73]">
+              Admin
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg border border-[#F3ECE1]/25 px-3 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
+          >
+            Sign out
+          </button>
+        </div>
+
+        <nav
+          aria-label="Mobile admin sections"
+          className="flex items-center gap-1 overflow-x-auto px-3 py-2 bg-[#FFFDF8] border-b border-[#1D3B2F]/12"
+        >
+          {navGroups
+            .flatMap((g) => g.items)
+            .map((item) => {
+              const active = section === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setSection(item.key)}
+                  className={[
+                    "relative shrink-0 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition-colors",
+                    active
+                      ? "text-[#F3ECE1]"
+                      : "text-[#3F594E] hover:text-[#1D3B2F]",
+                  ].join(" ")}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="admin-mobile-active"
+                      transition={reduced ? { duration: 0 } : SNAPPY_SPRING}
+                      className="absolute inset-0 rounded-lg bg-[#1D3B2F]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{item.label}</span>
+                </button>
+              );
+            })}
+        </nav>
+      </header>
+
+      {/* Main Executive Canvas */}
+      <main className="relative flex-1 w-full lg:pl-[256px] overflow-x-clip">
+        {/* Subtle editorial sage ambient wash */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 inset-x-0 h-56 bg-gradient-to-b from-[#DDE6DB]/35 to-transparent"
+        />
+
+        <div className="relative mx-auto max-w-[1160px] px-4 py-6 md:px-10 md:py-10 space-y-8">
+          {/* Animated Section Title Row */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#1D3B2F]/12">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={section}
+                initial={reduced ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                transition={reduced ? { duration: 0 } : { duration: 0.2 }}
               >
-                {s}
-              </button>
-            ))}
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A4522C] mb-1">
+                  SelectYourClinic · Platform Admin
+                </p>
+                <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F] leading-tight tracking-[-0.015em]">
+                  {activeMeta.title}{" "}
+                  <span className="font-editorial-italic text-[#C4693F] text-[1.06em]">
+                    {activeMeta.accent}
+                  </span>
+                  <span className="text-[#C4693F]">.</span>
+                </h1>
+                <p className="text-[14.5px] text-[#3F594E] mt-1">
+                  {activeMeta.subtitle}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+
+            <div className="flex items-center gap-2.5 self-start sm:self-end">
+              <Button
+                variant="secondary"
+                size="md"
+                loading={refreshing}
+                onClick={() => void loadCoreData()}
+              >
+                Refresh data
+              </Button>
+            </div>
           </div>
 
-          {loadingClinics ? (
-            <div className="space-y-3">
-              <Skeleton className="h-36 w-full" />
-              <Skeleton className="h-36 w-full" />
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {visibleClinics.map((clinic) => (
-                <Card
-                  key={clinic.id}
-                  surface="warm-white"
-                  className="p-4 md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+          {/* Staggered Spring Executive KPI Strip */}
+          {overview && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                {
+                  label: "Total users",
+                  value: overview.totalUsers,
+                  detail: `${overview.patientsCount} registered patients`,
+                },
+                {
+                  label: "Verified clinics",
+                  value: `${overview.verifiedClinicsCount} / ${overview.clinicsCount}`,
+                  detail: "Active partner network",
+                },
+                {
+                  label: "Matches & offers",
+                  value: overview.totalMatches,
+                  detail: `${overview.offersSentCount} offers · ${overview.bookedCount} booked`,
+                },
+                {
+                  label: "Active sessions",
+                  value: overview.activeSessionsCount,
+                  detail: "Authenticated users",
+                },
+              ].map((kpi, idx) => (
+                <motion.div
+                  key={kpi.label}
+                  initial={reduced ? false : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={reduced ? { y: 0 } : { y: -3 }}
+                  transition={
+                    reduced
+                      ? { duration: 0 }
+                      : { ...SMOOTH_SPRING, delay: idx * 0.05 }
+                  }
+                  className="group relative overflow-hidden rounded-2xl border border-[#1D3B2F]/12 bg-[#FFFDF8] p-5 space-y-1.5 shadow-[0_6px_22px_-14px_rgba(29,59,47,0.18)] hover:border-[#1D3B2F]/25 transition-colors"
                 >
-                  <div className="flex items-start sm:items-center gap-4 min-w-0">
-                    <ClinicLogo
-                      clinicName={clinic.name}
-                      logoUrl={clinic.logoUrl}
-                      logoSurfaceTone={clinic.logoSurfaceTone}
-                      size="sm"
-                    />
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          tone={
-                            clinic.verificationStatus === "VERIFIED"
-                              ? "verified"
-                              : clinic.verificationStatus === "SUSPENDED"
-                                ? "featured"
-                                : "featured"
-                          }
-                        >
-                          {clinic.verificationStatus}
-                        </Badge>
-                        {clinic.activePlanTier && (
-                          <Badge tone="neutral">
-                            {clinic.activePlanTier}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-[17px] font-semibold text-[#1D3B2F]">
-                        {clinic.name}
-                      </p>
-                      <p className="text-[13px] text-[#3F594E]">
-                        {clinic.district}, {clinic.city} ({clinic.countryCode}) ·{" "}
-                        {clinic.matchesCount} matches · {clinic.creditBalance} credits
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {clinic.verificationStatus !== "VERIFIED" && (
-                      <Button
-                        type="button"
-                        size="md"
-                        onClick={() => {
-                          setModerationReason(
-                            "Clinical accreditation and legal documentation verified.",
-                          );
-                          setModerationTarget({
-                            clinic,
-                            nextStatus: "VERIFIED",
-                          });
-                        }}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Approve</span>
-                      </Button>
-                    )}
-                    {clinic.verificationStatus !== "SUSPENDED" && (
-                      <Button
-                        type="button"
-                        size="md"
-                        variant="danger"
-                        onClick={() => {
-                          setModerationReason(
-                            "Temporary compliance hold pending review.",
-                          );
-                          setModerationTarget({
-                            clinic,
-                            nextStatus: "SUSPENDED",
-                          });
-                        }}
-                      >
-                        <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Suspend</span>
-                      </Button>
-                    )}
-                  </div>
-                </Card>
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-0 h-0.5 bg-[#C4693F]/0 group-hover:bg-[#C4693F]/75 transition-colors"
+                  />
+                  <p className="text-[11.5px] font-semibold uppercase tracking-[0.1em] text-[#3F594E]">
+                    {kpi.label}
+                  </p>
+                  <p className="tabular-price text-[28px] font-semibold text-[#1D3B2F] leading-none">
+                    {kpi.value}
+                  </p>
+                  <p className="text-[12.5px] text-[#A4522C]">{kpi.detail}</p>
+                </motion.div>
               ))}
             </div>
           )}
-        </div>
-      )}
 
-      {activeTab === "audit" && (
-        <Card surface="warm-white" className="p-5 md:p-6 space-y-4">
-          <div className="flex flex-col md:flex-row gap-3">
-            <input
-              type="text"
-              placeholder="Filter action (e.g. AUTH_MFA_ENABLED)"
-              value={actionFilter}
-              onChange={(e) => {
-                setOffset(0);
-                setActionFilter(e.target.value);
-              }}
-              className="flex-1 min-h-[42px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3 text-[14px] text-[#1D3B2F]"
-            />
-            <select
-              aria-label="Filter by actor role"
-              value={roleFilter}
-              onChange={(e) => {
-                setOffset(0);
-                setRoleFilter(e.target.value);
-              }}
-              className="min-h-[42px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3 text-[14px] text-[#1D3B2F]"
+          {/* Smooth Animated Section Transition */}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={section}
+              initial={reduced ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={reduced ? { duration: 0 } : SMOOTH_SPRING}
             >
-              <option value="">All roles</option>
-              <option value="PATIENT">PATIENT</option>
-              <option value="CLINIC_ADMIN">CLINIC_ADMIN</option>
-              <option value="CLINIC_STAFF">CLINIC_STAFF</option>
-              <option value="PATIENT_GUIDE">PATIENT_GUIDE</option>
-              <option value="PLATFORM_ADMIN">PLATFORM_ADMIN</option>
-              <option value="ANONYMOUS">ANONYMOUS</option>
-            </select>
-          </div>
+              {section === "users" && (
+                <AdminUsersPanel
+                  users={usersList}
+                  clinics={clinics.map((c) => ({ id: c.id, name: c.name }))}
+                  loading={loadingUsers}
+                  onUsersChanged={() => void loadCoreData()}
+                />
+              )}
 
-          {loadingLogs ? (
-            <Skeleton className="h-48 w-full" />
-          ) : logs.length === 0 ? (
-            <p className="text-[14px] text-[#3F594E] py-6 text-center">
-              No audit log entries match the active filters.
-            </p>
-          ) : (
-            <>
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse text-[13px]">
-                  <thead>
-                    <tr className="border-b border-[#1D3B2F]/14 text-[11px] uppercase tracking-wider text-[#3F594E]">
-                      <th className="py-2.5 pr-3">Timestamp</th>
-                      <th className="py-2.5 pr-3">Action</th>
-                      <th className="py-2.5 pr-3">Actor Role</th>
-                      <th className="py-2.5">Resource</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {logs.map((log) => (
-                      <tr
-                        key={log.id}
-                        className="border-b border-[#1D3B2F]/8 last:border-0"
+              {section === "clinics" && (
+                <AdminClinicsPanel
+                  clinics={clinics}
+                  loading={loadingClinics}
+                  onClinicsChanged={() => void loadCoreData()}
+                />
+              )}
+
+              {section === "matches" && <AdminMatchesPanel />}
+
+              {section === "guides" && <AdminGuidesPanel />}
+
+              {section === "system" && <AdminSystemPanel />}
+
+              {section === "audit" && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        value={actionFilter}
+                        onChange={(e) => {
+                          setOffset(0);
+                          setActionFilter(e.target.value);
+                        }}
+                        placeholder="Filter by action…"
+                        className="min-h-[40px] rounded-xl border border-[#1D3B2F]/18 bg-[#FFFDF8] px-3.5 text-[13.5px] text-[#1D3B2F] focus:outline-none focus:border-[#1D3B2F]"
+                      />
+                      <select
+                        value={roleFilter}
+                        onChange={(e) => {
+                          setOffset(0);
+                          setRoleFilter(e.target.value);
+                        }}
+                        className="min-h-[40px] rounded-xl border border-[#1D3B2F]/18 bg-[#FFFDF8] px-3.5 text-[13.5px] text-[#1D3B2F]"
                       >
-                        <td className="py-2.5 pr-3 text-[#3F594E] whitespace-nowrap">
-                          {new Date(log.createdAt).toLocaleString()}
-                        </td>
-                        <td className="py-2.5 pr-3 font-mono font-semibold text-[#1D3B2F]">
-                          {log.action}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <Badge tone="neutral">
-                            {log.actorRole ?? "SYSTEM"}
-                          </Badge>
-                        </td>
-                        <td className="py-2.5 text-[#3F594E] font-mono text-[12px]">
-                          {log.resourceType}
-                          {log.resourceId ? ` · ${log.resourceId.slice(0, 8)}` : ""}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        <option value="">All roles</option>
+                        <option value="PATIENT">PATIENT</option>
+                        <option value="CLINIC_ADMIN">CLINIC_ADMIN</option>
+                        <option value="CLINIC_STAFF">CLINIC_STAFF</option>
+                        <option value="PATIENT_GUIDE">PATIENT_GUIDE</option>
+                        <option value="PLATFORM_ADMIN">PLATFORM_ADMIN</option>
+                      </select>
+                    </div>
 
-              <div className="space-y-2 md:hidden">
-                {logs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="rounded-2xl border border-[#1D3B2F]/12 bg-[#FFFDF8] p-3.5 space-y-1 text-[13px]"
-                  >
-                    <p className="font-mono font-semibold text-[#1D3B2F]">
-                      {log.action}
-                    </p>
-                    <p className="text-[12px] text-[#3F594E]">
-                      {log.actorRole ?? "SYSTEM"} · {log.resourceType}
-                    </p>
-                    <p className="text-[11px] text-[#3F594E]">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </p>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={exportAuditCsv}
+                    >
+                      Export CSV
+                    </Button>
                   </div>
-                ))}
-              </div>
 
-              <div className="flex items-center justify-between pt-2 text-[13px] text-[#3F594E]">
-                <span>
-                  Showing {offset + 1}–{Math.min(offset + logs.length, logsTotal)}{" "}
-                  of {logsTotal}
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="md"
-                    variant="secondary"
-                    disabled={offset === 0}
-                    onClick={() => setOffset(Math.max(0, offset - limit))}
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    type="button"
-                    size="md"
-                    variant="secondary"
-                    disabled={offset + limit >= logsTotal}
-                    onClick={() => setOffset(offset + limit)}
-                  >
-                    Next
-                  </Button>
+                  {loadingLogs ? (
+                    <Skeleton className="h-48 w-full" />
+                  ) : (
+                    <Card
+                      surface="warm-white"
+                      className="overflow-hidden border-[#1D3B2F]/12"
+                    >
+                      <div className="divide-y divide-[#1D3B2F]/10">
+                        {logs.map((log) => (
+                          <div
+                            key={log.id}
+                            className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px] hover:bg-[#F3ECE1]/30 transition-colors"
+                          >
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <Badge tone="neutral">{log.action}</Badge>
+                              {log.actorRole && (
+                                <span className="font-semibold text-[#1D3B2F]">
+                                  {log.actorRole}
+                                </span>
+                              )}
+                              <span className="text-[#3F594E]">
+                                {log.resourceType}
+                                {log.resourceId
+                                  ? ` · ${log.resourceId.slice(0, 8)}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <span className="text-[12px] text-[#3F594E] tabular-price shrink-0">
+                              {new Date(log.createdAt).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between px-5 py-3.5 bg-[#F3ECE1]/45 border-t border-[#1D3B2F]/10 text-[13px] text-[#3F594E]">
+                        <span>
+                          Showing {logs.length} of {logsTotal} events
+                        </span>
+                        <div className="flex gap-2">
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            disabled={offset === 0}
+                            onClick={() =>
+                              setOffset(Math.max(0, offset - limit))
+                            }
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            disabled={offset + limit >= logsTotal}
+                            onClick={() => setOffset(offset + limit)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
                 </div>
-              </div>
-            </>
-          )}
-        </Card>
-      )}
-
-      {/* Explicit Confirmation Modal for Clinic Verification Status */}
-      <Modal
-        open={moderationTarget !== null}
-        onClose={() => setModerationTarget(null)}
-        title={
-          moderationTarget
-            ? `Change status for ${moderationTarget.clinic.name}?`
-            : "Confirm moderation"
-        }
-      >
-        {moderationTarget && (
-          <div className="space-y-4">
-            <p className="text-[14px] text-[#3F594E]">
-              Target verification status:{" "}
-              <strong className="text-[#1D3B2F]">
-                {moderationTarget.nextStatus}
-              </strong>
-              . This change is logged immutably in <code className="font-mono">audit_logs</code>.
-            </p>
-            <div>
-              <label
-                htmlFor="moderation-reason"
-                className="block text-[13px] font-semibold text-[#1D3B2F] mb-1"
-              >
-                Moderation reason (recorded in audit trail)
-              </label>
-              <textarea
-                id="moderation-reason"
-                rows={3}
-                value={moderationReason}
-                onChange={(e) => setModerationReason(e.target.value)}
-                className="w-full rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] p-3 text-[14px] text-[#1D3B2F]"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                onClick={() => setModerationTarget(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant={
-                  moderationTarget.nextStatus === "SUSPENDED"
-                    ? "danger"
-                    : "primary"
-                }
-                size="md"
-                loading={savingModeration}
-                onClick={confirmModeration}
-              >
-                Confirm {moderationTarget.nextStatus}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
     </div>
   );
 }

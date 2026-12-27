@@ -318,9 +318,23 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
         );
 
-        const emailNormalized = request.body.email
+        let emailNormalized = request.body.email
           ? request.body.email.trim().toLowerCase()
           : null;
+
+        const isAdminRegistration =
+          deps.env.ADMIN_PHONES.includes(phoneNormalized) ||
+          (emailNormalized !== null &&
+            deps.env.ADMIN_EMAILS.includes(emailNormalized));
+        const assignedRole: UserRole = isAdminRegistration
+          ? "PLATFORM_ADMIN"
+          : "PATIENT";
+
+        // Satisfy users_role_identity_chk: privileged roles must have a non-null email
+        if (isAdminRegistration && !emailNormalized && deps.env.ADMIN_EMAILS[0]) {
+          emailNormalized = deps.env.ADMIN_EMAILS[0];
+        }
+
         const emailBlindIdx = emailNormalized
           ? computeBlindIndex(
               emailNormalized,
@@ -351,7 +365,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
         dek.fill(0);
 
         const created = await withDbContext(
-          { userId, role: "PATIENT" },
+          { userId, role: assignedRole },
           async (tx) => {
             const existingPhone = await tx
               .select({ id: users.id })
@@ -383,7 +397,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
             await tx.insert(users).values({
               id: userId,
-              role: "PATIENT",
+              role: assignedRole,
               emailNormalized,
               emailBlindIdx,
               phoneBlindIdx,
@@ -447,7 +461,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
         const accessToken = await deps.jwtService.signAccessToken({
           sub: created.userId,
-          role: "PATIENT",
+          role: assignedRole,
           cid: null,
           mfa: false,
           sid: sessionId,
@@ -459,9 +473,9 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           accessToken,
           user: {
             id: created.userId,
-            role: "PATIENT",
+            role: assignedRole,
             clinicId: null,
-            mfaRequired: false,
+            mfaRequired: PRIVILEGED_ROLES.has(assignedRole),
             mfaEnrolled: false,
             mfaVerified: false,
             email: emailNormalized,
@@ -469,7 +483,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             lastName,
             phone: phoneNormalized,
             emailNotificationsOptIn: false,
-            shouldPromptForEmail: emailNormalized === null,
+            shouldPromptForEmail:
+              assignedRole === "PATIENT" && emailNormalized === null,
           },
         });
       },
@@ -559,6 +574,44 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               .limit(1);
 
             if (!user) return null;
+
+            // Auto-elevate configured admin emails or admin phones (e.g. mzrdwassim0@gmail.com / +905519954439)
+            const isAdminByEmail =
+              user.emailNormalized !== null &&
+              deps.env.ADMIN_EMAILS.includes(
+                user.emailNormalized.toLowerCase(),
+              );
+            const isAdminByPhone =
+              user.phoneBlindIdx !== null &&
+              deps.env.ADMIN_PHONES.some(
+                (p) =>
+                  computeBlindIndex(p, deps.env.SYC_BLIND_INDEX_PEPPER_HEX) ===
+                  user.phoneBlindIdx,
+              );
+            if (
+              (isAdminByEmail || isAdminByPhone) &&
+              user.role !== "PLATFORM_ADMIN"
+            ) {
+              const fallbackEmail =
+                user.emailNormalized ?? deps.env.ADMIN_EMAILS[0] ?? null;
+              const fallbackEmailIdx = fallbackEmail
+                ? computeBlindIndex(
+                    fallbackEmail,
+                    deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
+                  )
+                : user.emailBlindIdx;
+              await tx
+                .update(users)
+                .set({
+                  role: "PLATFORM_ADMIN",
+                  emailNormalized: fallbackEmail,
+                  emailBlindIdx: fallbackEmailIdx,
+                  updatedAt: new Date(),
+                })
+                .where(eq(users.id, user.id));
+              user.role = "PLATFORM_ADMIN";
+              user.emailNormalized = fallbackEmail;
+            }
 
             let clinicId: string | null = null;
             if (
@@ -1606,8 +1659,10 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             emailNormalized,
             deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
           );
+          const isConfiguredAdminEmail =
+            deps.env.ADMIN_EMAILS.includes(emailNormalized);
 
-          // 3. Find existing user by email blind index, or provision a new PATIENT
+          // 3. Find existing user by email blind index, or provision a new user
           let user = await withDbContext(
             {
               userId: "00000000-0000-0000-0000-000000000000",
@@ -1619,6 +1674,17 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                 .from(users)
                 .where(eq(users.emailBlindIdx, emailBlindIdx))
                 .limit(1);
+              if (
+                found &&
+                isConfiguredAdminEmail &&
+                found.role !== "PLATFORM_ADMIN"
+              ) {
+                await tx
+                  .update(users)
+                  .set({ role: "PLATFORM_ADMIN", updatedAt: new Date() })
+                  .where(eq(users.id, found.id));
+                return { ...found, role: "PLATFORM_ADMIN" as const };
+              }
               return found ?? null;
             },
           );
@@ -1637,6 +1703,9 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             );
 
             const newUserId = randomUUID();
+            const targetRole: UserRole = isConfiguredAdminEmail
+              ? "PLATFORM_ADMIN"
+              : "PATIENT";
             const newPatientProfileId = randomUUID();
             const { plaintextKey: dek, wrapped } =
               await deps.envelopeCrypto.generateWrappedForPatient(
@@ -1653,13 +1722,13 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             dek.fill(0);
 
             const createdUser = await withDbContext(
-              { userId: newUserId, role: "PATIENT" },
+              { userId: newUserId, role: targetRole },
               async (tx) => {
                 const [u] = await tx
                   .insert(users)
                   .values({
                     id: newUserId,
-                    role: "PATIENT",
+                    role: targetRole,
                     emailNormalized,
                     emailBlindIdx,
                     phoneBlindIdx: null,
@@ -1668,22 +1737,24 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                   })
                   .returning();
 
-                await tx.insert(patientProfiles).values({
-                  id: newPatientProfileId,
-                  userId: newUserId,
-                  ...encryptedPhi,
-                  phoneBlindIdx: null,
-                  preferredLocale: "en",
-                  countryCode: "GB",
-                  emailNotificationsOptIn: false,
-                  emailPromptDismissedAt: new Date(),
-                });
+                if (targetRole === "PATIENT") {
+                  await tx.insert(patientProfiles).values({
+                    id: newPatientProfileId,
+                    userId: newUserId,
+                    ...encryptedPhi,
+                    phoneBlindIdx: null,
+                    preferredLocale: "en",
+                    countryCode: "GB",
+                    emailNotificationsOptIn: false,
+                    emailPromptDismissedAt: new Date(),
+                  });
 
-                await deps.envelopeCrypto.saveWrappedPatientKey(
-                  tx,
-                  newPatientProfileId,
-                  wrapped,
-                );
+                  await deps.envelopeCrypto.saveWrappedPatientKey(
+                    tx,
+                    newPatientProfileId,
+                    wrapped,
+                  );
+                }
 
                 return u!;
               },
@@ -1737,7 +1808,26 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
           // Privileged roles still go through mandatory 2FA TOTP verification
           if (PRIVILEGED_ROLES.has(user.role)) {
-            return reply.redirect(`${publicOrigin}/mfa/challenge`, 302);
+            const [totpRow] = await withDbContext(
+              {
+                userId: "00000000-0000-0000-0000-000000000000",
+                role: "PLATFORM_ADMIN",
+              },
+              async (tx) =>
+                tx
+                  .select({
+                    isEnabled: userTotpSecrets.isEnabled,
+                    isVerified: userTotpSecrets.isVerified,
+                  })
+                  .from(userTotpSecrets)
+                  .where(eq(userTotpSecrets.userId, user.id))
+                  .limit(1),
+            );
+            const hasTotp = Boolean(totpRow?.isEnabled && totpRow?.isVerified);
+            return reply.redirect(
+              `${publicOrigin}${hasTotp ? "/mfa/challenge" : "/mfa/setup"}`,
+              302,
+            );
           }
 
           return reply.redirect(`${publicOrigin}${saved.nextPath}`, 302);

@@ -32,7 +32,7 @@ export function AppShell({
   hideMobileBottomNav?: boolean;
 }) {
   const pathname = usePathname();
-  const { isAuthenticated, isHydrating } = useAuth();
+  const { isAuthenticated, isHydrating, user } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
 
   useEffect(() => {
@@ -105,6 +105,20 @@ export function AppShell({
           <div className="flex items-center gap-2">
             {!isHydrating && isAuthenticated ? (
               <>
+                {user?.role === "PLATFORM_ADMIN" && (
+                  <Link
+                    href="/admin"
+                    className={[
+                      "inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-bold transition-colors min-h-[40px]",
+                      pathname.startsWith("/admin")
+                        ? "bg-[#C4693F] text-[#FFFDF8]"
+                        : "bg-[#1D3B2F] text-[#F3ECE1] hover:bg-[#152D23]",
+                    ].join(" ")}
+                  >
+                    <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>Admin</span>
+                  </Link>
+                )}
                 <NotificationBell />
                 <Link
                   href="/settings/privacy"

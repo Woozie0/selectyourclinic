@@ -29,6 +29,7 @@ import {
 } from "@/design-system";
 import { PatientAuthForm } from "@/components/PatientAuthForm";
 import { useAuth } from "@/lib/auth-context";
+import { getDefaultHomeForUser } from "@/lib/role-routing";
 
 export interface LandingPublicClinic {
   id: string;
@@ -704,14 +705,14 @@ export function LandingExperience({
                     allowModeSwitch
                     submitRegisterLabel="Create my free access"
                     submitLoginLabel="Sign in"
-                    onSuccess={(_signedIn, mode) => {
+                    onSuccess={(signedIn, mode) => {
                       pushToast(
                         mode === "register"
-                          ? "Your encrypted patient space is ready."
+                          ? "Your encrypted space is ready."
                           : "Welcome back.",
                         "success",
                       );
-                      router.push("/discover");
+                      router.push(getDefaultHomeForUser(signedIn));
                     }}
                   />
                 </div>

@@ -1,22 +1,35 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { and, count, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import type { AppEnv } from "../../config/env.js";
 import { withDbContext } from "../../db/client.js";
 import {
   auditLogs,
   b2bPlans,
+  clinicKnowledgeEntries,
+  clinicMembers,
+  clinicOffers,
   clinics,
   clinicSubscriptions,
   creditLedger,
+  guideAssignments,
   matches,
+  patientGuides,
+  patientProfiles,
+  userSessions,
+  users,
+  userTotpSecrets,
 } from "../../db/schema.js";
-import { NotFoundError } from "../../security/errors.js";
+import { getValkey } from "../../infra/valkey.js";
+import { BadRequestError, ConflictError, NotFoundError } from "../../security/errors.js";
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { resolvePublicMediaUrl } from "../../storage/public-media-url.js";
 import { writeAuditLog } from "../audit/audit.service.js";
 
 export function createAdminRoutes(
   guards: ReturnType<typeof createAuthGuards>,
+  env?: AppEnv,
 ): FastifyPluginAsyncZod {
   return async (app) => {
     const adminOnly = [
@@ -24,6 +37,285 @@ export function createAdminRoutes(
       guards.requireMfaForPrivilegedRoles,
       guards.requireRoles(["PLATFORM_ADMIN"]),
     ];
+
+    // GET /api/v1/admin/overview — Live platform summary metrics
+    app.get(
+      "/overview",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Get live platform KPIs for the Platform Admin dashboard",
+          response: {
+            200: z.object({
+              totalUsers: z.number().int(),
+              patientsCount: z.number().int(),
+              clinicsCount: z.number().int(),
+              verifiedClinicsCount: z.number().int(),
+              totalMatches: z.number().int(),
+              offersSentCount: z.number().int(),
+              bookedCount: z.number().int(),
+              activeSessionsCount: z.number().int(),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [
+              totalUsersRow,
+              patientsRow,
+              clinicsRow,
+              verifiedClinicsRow,
+              matchesRow,
+              offersRow,
+              bookedRow,
+              sessionsRow,
+            ] = await Promise.all([
+              tx.select({ cnt: count() }).from(users),
+              tx
+                .select({ cnt: count() })
+                .from(users)
+                .where(eq(users.role, "PATIENT")),
+              tx.select({ cnt: count() }).from(clinics),
+              tx
+                .select({ cnt: count() })
+                .from(clinics)
+                .where(eq(clinics.verificationStatus, "VERIFIED")),
+              tx.select({ cnt: count() }).from(matches),
+              tx
+                .select({ cnt: count() })
+                .from(matches)
+                .where(eq(matches.state, "OFFER_SENT")),
+              tx
+                .select({ cnt: count() })
+                .from(matches)
+                .where(eq(matches.state, "CONSULTATION_BOOKED")),
+              tx
+                .select({ cnt: count() })
+                .from(userSessions)
+                .where(gte(userSessions.expiresAt, new Date())),
+            ]);
+
+            return {
+              totalUsers: Number(totalUsersRow[0]?.cnt ?? 0),
+              patientsCount: Number(patientsRow[0]?.cnt ?? 0),
+              clinicsCount: Number(clinicsRow[0]?.cnt ?? 0),
+              verifiedClinicsCount: Number(verifiedClinicsRow[0]?.cnt ?? 0),
+              totalMatches: Number(matchesRow[0]?.cnt ?? 0),
+              offersSentCount: Number(offersRow[0]?.cnt ?? 0),
+              bookedCount: Number(bookedRow[0]?.cnt ?? 0),
+              activeSessionsCount: Number(sessionsRow[0]?.cnt ?? 0),
+            };
+          },
+        );
+      },
+    );
+
+    // GET /api/v1/admin/users — List all platform users with account metadata
+    app.get(
+      "/users",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "List all registered platform users and their account details",
+          querystring: z.object({
+            role: z
+              .enum([
+                "PATIENT",
+                "CLINIC_ADMIN",
+                "CLINIC_STAFF",
+                "PATIENT_GUIDE",
+                "PLATFORM_ADMIN",
+              ])
+              .optional(),
+            limit: z.coerce.number().int().min(1).max(200).default(100),
+            offset: z.coerce.number().int().min(0).default(0),
+          }),
+          response: {
+            200: z.object({
+              total: z.number().int(),
+              items: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  role: z.enum([
+                    "PATIENT",
+                    "CLINIC_ADMIN",
+                    "CLINIC_STAFF",
+                    "PATIENT_GUIDE",
+                    "PLATFORM_ADMIN",
+                  ]),
+                  email: z.string().nullable(),
+                  hasPhone: z.boolean(),
+                  isActive: z.boolean(),
+                  mfaEnabled: z.boolean(),
+                  countryCode: z.string().nullable(),
+                  preferredLocale: z.string().nullable(),
+                  emailNotificationsOptIn: z.boolean(),
+                  clinicName: z.string().nullable(),
+                  matchesCount: z.number().int(),
+                  createdAt: z.string(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const whereClause = request.query.role
+              ? eq(users.role, request.query.role)
+              : undefined;
+
+            const [totalRow, userRows, profileRows, totpRows, memberRows, matchCounts] =
+              await Promise.all([
+                tx
+                  .select({ cnt: count() })
+                  .from(users)
+                  .where(whereClause),
+                tx
+                  .select()
+                  .from(users)
+                  .where(whereClause)
+                  .orderBy(desc(users.createdAt))
+                  .limit(request.query.limit)
+                  .offset(request.query.offset),
+                tx
+                  .select({
+                    id: patientProfiles.id,
+                    userId: patientProfiles.userId,
+                    countryCode: patientProfiles.countryCode,
+                    preferredLocale: patientProfiles.preferredLocale,
+                    emailNotificationsOptIn:
+                      patientProfiles.emailNotificationsOptIn,
+                  })
+                  .from(patientProfiles),
+                tx
+                  .select({
+                    userId: userTotpSecrets.userId,
+                    isEnabled: userTotpSecrets.isEnabled,
+                    isVerified: userTotpSecrets.isVerified,
+                  })
+                  .from(userTotpSecrets),
+                tx
+                  .select({
+                    userId: clinicMembers.userId,
+                    clinicName: clinics.name,
+                  })
+                  .from(clinicMembers)
+                  .innerJoin(clinics, eq(clinicMembers.clinicId, clinics.id)),
+                tx
+                  .select({
+                    patientId: matches.patientId,
+                    cnt: count(),
+                  })
+                  .from(matches)
+                  .groupBy(matches.patientId),
+              ]);
+
+            const profileByUser = new Map(
+              profileRows.map((p) => [p.userId, p]),
+            );
+            const totpByUser = new Map(
+              totpRows.map((t) => [t.userId, t.isEnabled && t.isVerified]),
+            );
+            const clinicByUser = new Map(
+              memberRows.map((m) => [m.userId, m.clinicName]),
+            );
+            const matchesByProfile = new Map(
+              matchCounts.map((m) => [m.patientId, Number(m.cnt)]),
+            );
+
+            return {
+              total: Number(totalRow[0]?.cnt ?? 0),
+              items: userRows.map((u) => {
+                const prof = profileByUser.get(u.id);
+                return {
+                  id: u.id,
+                  role: u.role,
+                  email: u.emailNormalized,
+                  hasPhone: Boolean(u.phoneBlindIdx),
+                  isActive: u.isActive,
+                  mfaEnabled: Boolean(totpByUser.get(u.id)),
+                  countryCode: prof?.countryCode ?? null,
+                  preferredLocale: prof?.preferredLocale ?? null,
+                  emailNotificationsOptIn: Boolean(
+                    prof?.emailNotificationsOptIn,
+                  ),
+                  clinicName: clinicByUser.get(u.id) ?? null,
+                  matchesCount: prof ? (matchesByProfile.get(prof.id) ?? 0) : 0,
+                  createdAt: u.createdAt.toISOString(),
+                };
+              }),
+            };
+          },
+        );
+      },
+    );
+
+    // PATCH /api/v1/admin/users/:userId/status — Activate or suspend a user
+    app.patch(
+      "/users/:userId/status",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Activate or suspend a user account",
+          params: z.object({ userId: z.string().uuid() }),
+          body: z.object({
+            isActive: z.boolean(),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              isActive: z.boolean(),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        if (request.params.userId === actor.userId && !request.body.isActive) {
+          throw new BadRequestError("You cannot suspend your own admin account");
+        }
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [updated] = await tx
+              .update(users)
+              .set({
+                isActive: request.body.isActive,
+                updatedAt: new Date(),
+              })
+              .where(eq(users.id, request.params.userId))
+              .returning({ id: users.id, isActive: users.isActive });
+
+            if (!updated) {
+              throw new NotFoundError("User not found");
+            }
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_USER_STATUS_UPDATED",
+              resourceType: "user",
+              resourceId: updated.id,
+              clinicId: null,
+              metadata: { isActive: updated.isActive },
+            });
+
+            return updated;
+          },
+        );
+      },
+    );
 
     // GET /api/v1/admin/clinics (all statuses, 0 patient PHI)
     app.get(
@@ -286,6 +578,904 @@ export function createAdminRoutes(
             };
           },
         );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 1: FULL CLINICS CMS (Create & Edit Clinics)
+    // -------------------------------------------------------------------------
+    app.post(
+      "/clinics",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Create a new partner clinic directly from the Admin Control Center",
+          body: z.object({
+            name: z.string().trim().min(2).max(120),
+            legalName: z.string().trim().min(2).max(160),
+            slug: z
+              .string()
+              .trim()
+              .toLowerCase()
+              .regex(/^[a-z0-9-]+$/, "Slug must use lowercase letters, numbers, and hyphens")
+              .min(2)
+              .max(80),
+            countryCode: z.string().trim().length(2).toUpperCase().default("TR"),
+            city: z.string().trim().min(2).max(80),
+            district: z.string().trim().min(2).max(80),
+            languagesSpoken: z.array(z.string().trim().min(2).max(10)).min(1),
+            aftercarePolicy: z.string().trim().min(5).max(1000),
+            verificationStatus: z
+              .enum(["PENDING", "VERIFIED", "SUSPENDED"])
+              .default("VERIFIED"),
+          }),
+          response: {
+            201: z.object({
+              id: z.string().uuid(),
+              slug: z.string(),
+              name: z.string(),
+              verificationStatus: z.enum(["PENDING", "VERIFIED", "SUSPENDED"]),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const actor = request.actor!;
+        const body = request.body;
+        const created = await withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [existing] = await tx
+              .select({ id: clinics.id })
+              .from(clinics)
+              .where(eq(clinics.slug, body.slug))
+              .limit(1);
+            if (existing) {
+              throw new ConflictError("A clinic with this slug already exists");
+            }
+            const [inserted] = await tx
+              .insert(clinics)
+              .values({
+                slug: body.slug,
+                name: body.name,
+                legalName: body.legalName,
+                countryCode: body.countryCode,
+                city: body.city,
+                district: body.district,
+                languagesSpoken: body.languagesSpoken.map((l) => l.toLowerCase()),
+                aftercarePolicy: body.aftercarePolicy,
+                verificationStatus: body.verificationStatus,
+              })
+              .returning({
+                id: clinics.id,
+                slug: clinics.slug,
+                name: clinics.name,
+                verificationStatus: clinics.verificationStatus,
+              });
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_CLINIC_CREATED",
+              resourceType: "clinic",
+              resourceId: inserted!.id,
+              clinicId: inserted!.id,
+              metadata: { slug: inserted!.slug, status: inserted!.verificationStatus },
+            });
+            return inserted!;
+          },
+        );
+        return reply.code(201).send(created);
+      },
+    );
+
+    app.patch(
+      "/clinics/:clinicId",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Update clinic profile details directly from Admin",
+          params: z.object({ clinicId: z.string().uuid() }),
+          body: z.object({
+            name: z.string().trim().min(2).max(120).optional(),
+            legalName: z.string().trim().min(2).max(160).optional(),
+            city: z.string().trim().min(2).max(80).optional(),
+            district: z.string().trim().min(2).max(80).optional(),
+            languagesSpoken: z.array(z.string().trim().min(2).max(10)).min(1).optional(),
+            aftercarePolicy: z.string().trim().min(5).max(1000).optional(),
+          }),
+          response: {
+            200: z.object({ id: z.string().uuid(), name: z.string() }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        const b = request.body;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const patch: Record<string, unknown> = { updatedAt: new Date() };
+            if (b.name !== undefined) patch.name = b.name;
+            if (b.legalName !== undefined) patch.legalName = b.legalName;
+            if (b.city !== undefined) patch.city = b.city;
+            if (b.district !== undefined) patch.district = b.district;
+            if (b.languagesSpoken !== undefined) {
+              patch.languagesSpoken = b.languagesSpoken.map((l) => l.toLowerCase());
+            }
+            if (b.aftercarePolicy !== undefined) patch.aftercarePolicy = b.aftercarePolicy;
+
+            const [updated] = await tx
+              .update(clinics)
+              .set(patch)
+              .where(eq(clinics.id, request.params.clinicId))
+              .returning({ id: clinics.id, name: clinics.name });
+
+            if (!updated) throw new NotFoundError("Clinic not found");
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_CLINIC_UPDATED",
+              resourceType: "clinic",
+              resourceId: updated.id,
+              clinicId: updated.id,
+              metadata: { fields: Object.keys(b) },
+            });
+            return updated;
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 2: USER ROLE, CLINIC ASSIGNMENT & FORCE SIGN-OUT
+    // -------------------------------------------------------------------------
+    app.patch(
+      "/users/:userId/role",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Update a user's role and optional clinic assignment",
+          params: z.object({ userId: z.string().uuid() }),
+          body: z.object({
+            role: z.enum([
+              "PATIENT",
+              "CLINIC_ADMIN",
+              "CLINIC_STAFF",
+              "PATIENT_GUIDE",
+              "PLATFORM_ADMIN",
+            ]),
+            clinicId: z.string().uuid().nullable().optional(),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              role: z.enum([
+                "PATIENT",
+                "CLINIC_ADMIN",
+                "CLINIC_STAFF",
+                "PATIENT_GUIDE",
+                "PLATFORM_ADMIN",
+              ]),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        if (
+          request.params.userId === actor.userId &&
+          request.body.role !== "PLATFORM_ADMIN"
+        ) {
+          throw new BadRequestError("You cannot demote your own admin account");
+        }
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [target] = await tx
+              .select()
+              .from(users)
+              .where(eq(users.id, request.params.userId))
+              .limit(1);
+            if (!target) throw new NotFoundError("User not found");
+            if (request.body.role !== "PATIENT" && !target.emailNormalized) {
+              throw new BadRequestError(
+                "Privileged roles require an email address on the account first",
+              );
+            }
+
+            const [updated] = await tx
+              .update(users)
+              .set({ role: request.body.role, updatedAt: new Date() })
+              .where(eq(users.id, target.id))
+              .returning({ id: users.id, role: users.role });
+
+            if (
+              (request.body.role === "CLINIC_ADMIN" ||
+                request.body.role === "CLINIC_STAFF") &&
+              request.body.clinicId
+            ) {
+              await tx
+                .delete(clinicMembers)
+                .where(eq(clinicMembers.userId, target.id));
+              await tx.insert(clinicMembers).values({
+                clinicId: request.body.clinicId,
+                userId: target.id,
+                memberRole: request.body.role,
+              });
+            }
+
+            if (request.body.role === "PATIENT_GUIDE") {
+              const [existingGuide] = await tx
+                .select({ id: patientGuides.id })
+                .from(patientGuides)
+                .where(eq(patientGuides.userId, target.id))
+                .limit(1);
+              if (!existingGuide) {
+                await tx.insert(patientGuides).values({
+                  userId: target.id,
+                  displayName: target.emailNormalized?.split("@")[0] ?? "Patient Guide",
+                  languages: ["en"],
+                  supportedChannels: ["IN_APP", "WHATSAPP", "PORTAL_CHAT"],
+                  isAvailable: true,
+                });
+              }
+            }
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_USER_ROLE_UPDATED",
+              resourceType: "user",
+              resourceId: updated!.id,
+              clinicId: request.body.clinicId ?? null,
+              metadata: {
+                previousRole: target.role,
+                newRole: updated!.role,
+              },
+            });
+
+            return updated!;
+          },
+        );
+      },
+    );
+
+    app.post(
+      "/users/:userId/revoke-sessions",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Force sign-out a user by revoking all active refresh sessions",
+          params: z.object({ userId: z.string().uuid() }),
+          response: {
+            200: z.object({ revokedCount: z.number().int() }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const revoked = await tx
+              .update(userSessions)
+              .set({ revokedAt: new Date() })
+              .where(
+                and(
+                  eq(userSessions.userId, request.params.userId),
+                  isNull(userSessions.revokedAt),
+                ),
+              )
+              .returning({ id: userSessions.id });
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_SESSIONS_REVOKED",
+              resourceType: "user",
+              resourceId: request.params.userId,
+              clinicId: null,
+              metadata: { revokedCount: revoked.length },
+            });
+
+            return { revokedCount: revoked.length };
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 3: B2B CREDITS LEDGER ADJUSTMENT
+    // -------------------------------------------------------------------------
+    app.post(
+      "/clinics/:clinicId/credits",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Manually grant or deduct clinic B2B credits in the immutable ledger",
+          params: z.object({ clinicId: z.string().uuid() }),
+          body: z.object({
+            delta: z.number().int().refine((n) => n !== 0, "Delta cannot be zero"),
+            note: z.string().trim().min(3).max(300),
+          }),
+          response: {
+            201: z.object({
+              clinicId: z.string().uuid(),
+              delta: z.number().int(),
+              balanceAfter: z.number().int(),
+            }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const actor = request.actor!;
+        const { delta, note } = request.body;
+        const result = await withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [clinic] = await tx
+              .select({ id: clinics.id })
+              .from(clinics)
+              .where(eq(clinics.id, request.params.clinicId))
+              .limit(1);
+            if (!clinic) throw new NotFoundError("Clinic not found");
+
+            const [latest] = await tx
+              .select({ balanceAfter: creditLedger.balanceAfter })
+              .from(creditLedger)
+              .where(eq(creditLedger.clinicId, clinic.id))
+              .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
+              .limit(1);
+
+            const currentBalance = latest?.balanceAfter ?? 0;
+            const nextBalance = currentBalance + delta;
+            if (nextBalance < 0) {
+              throw new BadRequestError(
+                `Insufficient credit balance (${currentBalance}) for deduction of ${delta}`,
+              );
+            }
+
+            await tx.insert(creditLedger).values({
+              clinicId: clinic.id,
+              delta,
+              balanceAfter: nextBalance,
+              reason: "ADMIN_ADJUSTMENT",
+              idempotencyKey: `admin_adj_${clinic.id}_${randomUUID()}`,
+              referenceId: actor.userId,
+            });
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_CREDITS_ADJUSTED",
+              resourceType: "credit_ledger",
+              resourceId: clinic.id,
+              clinicId: clinic.id,
+              metadata: { delta, balanceAfter: nextBalance, note },
+            });
+
+            return { clinicId: clinic.id, delta, balanceAfter: nextBalance };
+          },
+        );
+        return reply.code(201).send(result);
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 4: LIVE MATCHES, CONSULTATIONS & OFFERS PIPELINE
+    // -------------------------------------------------------------------------
+    app.get(
+      "/matches",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Inspect live marketplace matches, suitability scores, and post-consultation offers",
+          querystring: z.object({
+            limit: z.coerce.number().int().min(1).max(200).default(100),
+          }),
+          response: {
+            200: z.object({
+              items: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  clinicId: z.string().uuid(),
+                  clinicName: z.string(),
+                  patientCountry: z.string().nullable(),
+                  state: z.string(),
+                  suitabilityScore: z.number().int(),
+                  visibilityBoostApplied: z.boolean(),
+                  latestOfferPriceEur: z.number().int().nullable(),
+                  latestOfferStayDays: z.number().int().nullable(),
+                  createdAt: z.string(),
+                  updatedAt: z.string(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [matchRows, offerRows] = await Promise.all([
+              tx
+                .select({
+                  id: matches.id,
+                  clinicId: matches.clinicId,
+                  clinicName: clinics.name,
+                  patientCountry: patientProfiles.countryCode,
+                  state: matches.state,
+                  suitabilityScore: matches.suitabilityScore,
+                  visibilityBoostApplied: matches.visibilityBoostApplied,
+                  createdAt: matches.createdAt,
+                  updatedAt: matches.updatedAt,
+                })
+                .from(matches)
+                .innerJoin(clinics, eq(matches.clinicId, clinics.id))
+                .leftJoin(
+                  patientProfiles,
+                  eq(matches.patientId, patientProfiles.id),
+                )
+                .orderBy(desc(matches.updatedAt))
+                .limit(request.query.limit),
+              tx
+                .select({
+                  matchId: clinicOffers.matchId,
+                  confirmedPriceEur: clinicOffers.confirmedPriceEur,
+                  stayDays: clinicOffers.stayDays,
+                  createdAt: clinicOffers.createdAt,
+                })
+                .from(clinicOffers)
+                .orderBy(desc(clinicOffers.createdAt)),
+            ]);
+
+            const offerByMatch = new Map<
+              string,
+              { price: number; stayDays: number }
+            >();
+            for (const o of offerRows) {
+              if (!offerByMatch.has(o.matchId)) {
+                offerByMatch.set(o.matchId, {
+                  price: o.confirmedPriceEur,
+                  stayDays: o.stayDays,
+                });
+              }
+            }
+
+            return {
+              items: matchRows.map((m) => {
+                const offer = offerByMatch.get(m.id);
+                return {
+                  id: m.id,
+                  clinicId: m.clinicId,
+                  clinicName: m.clinicName,
+                  patientCountry: m.patientCountry ?? null,
+                  state: m.state,
+                  suitabilityScore: m.suitabilityScore,
+                  visibilityBoostApplied: m.visibilityBoostApplied,
+                  latestOfferPriceEur: offer?.price ?? null,
+                  latestOfferStayDays: offer?.stayDays ?? null,
+                  createdAt: m.createdAt.toISOString(),
+                  updatedAt: m.updatedAt.toISOString(),
+                };
+              }),
+            };
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 5: PATIENT GUIDES & CONSULTANT ROUTING
+    // -------------------------------------------------------------------------
+    app.get(
+      "/guides",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "List all Patient Guides and active guide assignments",
+          response: {
+            200: z.object({
+              guides: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  userId: z.string().uuid(),
+                  displayName: z.string(),
+                  languages: z.array(z.string()),
+                  phoneE164: z.string().nullable(),
+                  whatsappE164: z.string().nullable(),
+                  isAvailable: z.boolean(),
+                  activeAssignmentsCount: z.number().int(),
+                }),
+              ),
+              assignments: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  guideName: z.string(),
+                  preferredChannel: z.string(),
+                  status: z.string(),
+                  assignedAt: z.string(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [guideRows, assignRows] = await Promise.all([
+              tx.select().from(patientGuides).orderBy(patientGuides.displayName),
+              tx
+                .select({
+                  id: guideAssignments.id,
+                  guideId: guideAssignments.guideId,
+                  guideName: patientGuides.displayName,
+                  preferredChannel: guideAssignments.preferredChannel,
+                  status: guideAssignments.status,
+                  assignedAt: guideAssignments.assignedAt,
+                })
+                .from(guideAssignments)
+                .innerJoin(
+                  patientGuides,
+                  eq(guideAssignments.guideId, patientGuides.id),
+                )
+                .orderBy(desc(guideAssignments.assignedAt))
+                .limit(50),
+            ]);
+
+            const activeCounts = new Map<string, number>();
+            for (const a of assignRows) {
+              if (a.status === "ACTIVE") {
+                activeCounts.set(
+                  a.guideId,
+                  (activeCounts.get(a.guideId) ?? 0) + 1,
+                );
+              }
+            }
+
+            return {
+              guides: guideRows.map((g) => ({
+                id: g.id,
+                userId: g.userId,
+                displayName: g.displayName,
+                languages: g.languages,
+                phoneE164: g.phoneE164,
+                whatsappE164: g.whatsappE164,
+                isAvailable: g.isAvailable,
+                activeAssignmentsCount: activeCounts.get(g.id) ?? 0,
+              })),
+              assignments: assignRows.map((a) => ({
+                id: a.id,
+                guideName: a.guideName,
+                preferredChannel: a.preferredChannel,
+                status: a.status,
+                assignedAt: a.assignedAt.toISOString(),
+              })),
+            };
+          },
+        );
+      },
+    );
+
+    app.patch(
+      "/guides/:guideId",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Update a Patient Guide / Consultant contact routing details",
+          params: z.object({ guideId: z.string().uuid() }),
+          body: z.object({
+            displayName: z.string().trim().min(2).max(120).optional(),
+            phoneE164: z.string().trim().max(30).nullable().optional(),
+            whatsappE164: z.string().trim().max(30).nullable().optional(),
+            languages: z.array(z.string().trim().min(2).max(10)).min(1).optional(),
+            isAvailable: z.boolean().optional(),
+          }),
+          response: {
+            200: z.object({
+              id: z.string().uuid(),
+              displayName: z.string(),
+              isAvailable: z.boolean(),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        const b = request.body;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const patch: Record<string, unknown> = {};
+            if (b.displayName !== undefined) patch.displayName = b.displayName;
+            if (b.phoneE164 !== undefined) patch.phoneE164 = b.phoneE164;
+            if (b.whatsappE164 !== undefined) patch.whatsappE164 = b.whatsappE164;
+            if (b.languages !== undefined) {
+              patch.languages = b.languages.map((l) => l.toLowerCase());
+            }
+            if (b.isAvailable !== undefined) patch.isAvailable = b.isAvailable;
+
+            const [updated] = await tx
+              .update(patientGuides)
+              .set(patch)
+              .where(eq(patientGuides.id, request.params.guideId))
+              .returning({
+                id: patientGuides.id,
+                displayName: patientGuides.displayName,
+                isAvailable: patientGuides.isAvailable,
+              });
+            if (!updated) throw new NotFoundError("Patient guide not found");
+
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "ADMIN_GUIDE_UPDATED",
+              resourceType: "patient_guide",
+              resourceId: updated.id,
+              clinicId: null,
+              metadata: { fields: Object.keys(b) },
+            });
+            return updated;
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 6: CLINIC KNOWLEDGE BASE EDITOR (CONCIERGE BRAIN)
+    // -------------------------------------------------------------------------
+    app.get(
+      "/clinics/:clinicId/knowledge",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "List Concierge knowledge entries for a clinic",
+          params: z.object({ clinicId: z.string().uuid() }),
+          response: {
+            200: z.object({
+              items: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  entryType: z.enum([
+                    "SPECIALTY",
+                    "HIGHLIGHT",
+                    "PRACTITIONER",
+                    "FAQ",
+                  ]),
+                  title: z.string(),
+                  body: z.string(),
+                  tags: z.array(z.string()),
+                  anxietyFriendly: z.boolean(),
+                  sedationAvailable: z.boolean(),
+                  inHouseLab: z.boolean(),
+                  vipTransfer: z.boolean(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const rows = await tx
+              .select()
+              .from(clinicKnowledgeEntries)
+              .where(
+                eq(clinicKnowledgeEntries.clinicId, request.params.clinicId),
+              )
+              .orderBy(desc(clinicKnowledgeEntries.createdAt));
+            return {
+              items: rows.map((r) => ({
+                id: r.id,
+                entryType: r.entryType,
+                title: r.title,
+                body: r.body,
+                tags: r.tags,
+                anxietyFriendly: r.anxietyFriendly,
+                sedationAvailable: r.sedationAvailable,
+                inHouseLab: r.inHouseLab,
+                vipTransfer: r.vipTransfer,
+              })),
+            };
+          },
+        );
+      },
+    );
+
+    app.post(
+      "/clinics/:clinicId/knowledge",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Add a Concierge knowledge entry for a clinic",
+          params: z.object({ clinicId: z.string().uuid() }),
+          body: z.object({
+            entryType: z.enum(["SPECIALTY", "HIGHLIGHT", "PRACTITIONER", "FAQ"]),
+            title: z.string().trim().min(2).max(160),
+            body: z.string().trim().min(5).max(1500),
+            tags: z.array(z.string().trim().min(1).max(40)).default([]),
+            anxietyFriendly: z.boolean().default(false),
+            sedationAvailable: z.boolean().default(false),
+            inHouseLab: z.boolean().default(false),
+            vipTransfer: z.boolean().default(false),
+          }),
+          response: {
+            201: z.object({ id: z.string().uuid(), title: z.string() }),
+          },
+        },
+      },
+      async (request, reply) => {
+        const actor = request.actor!;
+        const b = request.body;
+        const searchText = `${b.title} ${b.body} ${b.tags.join(" ")}`.trim();
+        const created = await withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const [inserted] = await tx
+              .insert(clinicKnowledgeEntries)
+              .values({
+                clinicId: request.params.clinicId,
+                entryType: b.entryType,
+                title: b.title,
+                body: b.body,
+                tags: b.tags,
+                anxietyFriendly: b.anxietyFriendly,
+                sedationAvailable: b.sedationAvailable,
+                inHouseLab: b.inHouseLab,
+                vipTransfer: b.vipTransfer,
+                searchText,
+              })
+              .returning({
+                id: clinicKnowledgeEntries.id,
+                title: clinicKnowledgeEntries.title,
+              });
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "CLINIC_KNOWLEDGE_CREATED",
+              resourceType: "clinic_knowledge",
+              resourceId: inserted!.id,
+              clinicId: request.params.clinicId,
+              metadata: { entryType: b.entryType, title: b.title },
+            });
+            return inserted!;
+          },
+        );
+        return reply.code(201).send(created);
+      },
+    );
+
+    app.delete(
+      "/clinics/:clinicId/knowledge/:entryId",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Delete a Concierge knowledge entry for a clinic",
+          params: z.object({
+            clinicId: z.string().uuid(),
+            entryId: z.string().uuid(),
+          }),
+          response: { 200: z.object({ deleted: z.boolean() }) },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) => {
+            const deleted = await tx
+              .delete(clinicKnowledgeEntries)
+              .where(
+                and(
+                  eq(clinicKnowledgeEntries.id, request.params.entryId),
+                  eq(clinicKnowledgeEntries.clinicId, request.params.clinicId),
+                ),
+              )
+              .returning({ id: clinicKnowledgeEntries.id });
+            if (deleted.length === 0) {
+              throw new NotFoundError("Knowledge entry not found");
+            }
+            await writeAuditLog(tx, {
+              actorUserId: actor.userId,
+              actorRole: "PLATFORM_ADMIN",
+              action: "CLINIC_KNOWLEDGE_DELETED",
+              resourceType: "clinic_knowledge",
+              resourceId: request.params.entryId,
+              clinicId: request.params.clinicId,
+            });
+            return { deleted: true };
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // MODULE 7: SYSTEM HEALTH & CONFIGURATION STATUS
+    // -------------------------------------------------------------------------
+    app.get(
+      "/system-health",
+      {
+        preHandler: adminOnly,
+        schema: {
+          tags: ["Admin"],
+          summary: "Live infrastructure & integration health status",
+          response: {
+            200: z.object({
+              postgres: z.enum(["up", "down"]),
+              postgresLatencyMs: z.number().int(),
+              valkey: z.enum(["up", "down"]),
+              valkeyLatencyMs: z.number().int(),
+              googleOAuthConfigured: z.boolean(),
+              smtpConfigured: z.boolean(),
+              billingProvider: z.string(),
+              nodeEnv: z.string(),
+              timestamp: z.string(),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        let pgStatus: "up" | "down" = "down";
+        let pgMs = 0;
+        const pgStart = Date.now();
+        try {
+          await withDbContext(
+            { userId: actor.userId, role: "PLATFORM_ADMIN" },
+            async (tx) => {
+              await tx.execute(sql`SELECT 1`);
+            },
+          );
+          pgStatus = "up";
+          pgMs = Date.now() - pgStart;
+        } catch {
+          pgMs = Date.now() - pgStart;
+        }
+
+        let redisStatus: "up" | "down" = "down";
+        let redisMs = 0;
+        const redisStart = Date.now();
+        try {
+          const pong = await getValkey().ping();
+          if (pong === "PONG") redisStatus = "up";
+          redisMs = Date.now() - redisStart;
+        } catch {
+          redisMs = Date.now() - redisStart;
+        }
+
+        return {
+          postgres: pgStatus,
+          postgresLatencyMs: pgMs,
+          valkey: redisStatus,
+          valkeyLatencyMs: redisMs,
+          googleOAuthConfigured: Boolean(
+            env?.GOOGLE_CLIENT_ID && env?.GOOGLE_CLIENT_SECRET,
+          ),
+          smtpConfigured: Boolean(env?.SMTP_HOST),
+          billingProvider: env?.BILLING_PROVIDER ?? "unknown",
+          nodeEnv: env?.NODE_ENV ?? process.env.NODE_ENV ?? "unknown",
+          timestamp: new Date().toISOString(),
+        };
       },
     );
   };
