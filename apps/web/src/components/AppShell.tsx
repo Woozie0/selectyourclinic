@@ -22,9 +22,11 @@ const NAV_ITEMS = [
 
 export function AppShell({
   children,
+  hideHeader = false,
   hideMobileBottomNav = false,
 }: {
   children: React.ReactNode;
+  hideHeader?: boolean;
   hideMobileBottomNav?: boolean;
 }) {
   const pathname = usePathname();
@@ -49,7 +51,8 @@ export function AppShell({
   return (
     <div className="min-h-dvh flex flex-col bg-[#F3ECE1] text-[#1D3B2F]">
       {/* Header: compact 56px on mobile, spacious 72px on desktop */}
-      <header className="sticky top-0 z-30 bg-[#F3ECE1]/95 backdrop-blur-sm border-b border-[#1D3B2F]/12 safe-top-pad">
+      {!hideHeader && (
+        <header className="sticky top-0 z-30 bg-[#F3ECE1]/95 backdrop-blur-sm border-b border-[#1D3B2F]/12 safe-top-pad">
         <div className="mx-auto flex h-14 md:h-[72px] max-w-[1280px] items-center justify-between px-4 md:px-8">
           <Link
             href="/"
@@ -130,12 +133,13 @@ export function AppShell({
           </div>
         </div>
       </header>
+      )}
 
       {/* Main Content */}
       <main
         className={[
           "flex-1 w-full",
-          shouldHideBottomNav ? "pb-8" : "pb-24 md:pb-8",
+          shouldHideBottomNav ? "" : "pb-24 md:pb-8",
         ].join(" ")}
       >
         {children}

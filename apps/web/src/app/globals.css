@@ -28,6 +28,10 @@
   --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 html,
 body {
   background-color: var(--syc-ivory);
@@ -36,6 +40,27 @@ body {
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@keyframes syc-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.syc-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: syc-marquee 38s linear infinite;
+  will-change: transform;
+}
+
+.syc-marquee-wrap:hover .syc-marquee-track,
+.syc-marquee-wrap:focus-within .syc-marquee-track {
+  animation-play-state: paused;
 }
 
 body {
