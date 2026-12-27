@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
 import { Button } from "@/design-system";
 import { ApiError, type AuthUserSummary } from "@/lib/api-client";
@@ -65,6 +66,11 @@ export function PatientAuthForm({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
+  // Legal & GDPR Art. 9 registration consents
+  const [is18OrOver, setIs18OrOver] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [updatesOptIn, setUpdatesOptIn] = useState(false);
+
   // Login field (unified phone or email)
   const [identifier, setIdentifier] = useState("");
 
@@ -97,6 +103,13 @@ export function PatientAuthForm({
     if (password.length < 6) {
       errors.password = "Choose a password of at least 6 characters.";
     }
+    if (!is18OrOver) {
+      errors.is18OrOver = "You must confirm that you are 18 or over.";
+    }
+    if (!privacyAccepted) {
+      errors.privacyAccepted =
+        "Please agree to the privacy policy so we can match you with clinics.";
+    }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   }
@@ -128,6 +141,9 @@ export function PatientAuthForm({
           password,
           preferredLocale: "en",
           countryCode,
+          ageConfirmed18Plus: is18OrOver,
+          privacyConsentAccepted: privacyAccepted,
+          marketingOptIn: updatesOptIn,
         });
         await onSuccess(user, "register");
       } catch (err) {
@@ -404,6 +420,78 @@ export function PatientAuthForm({
           <p className="text-[13px] text-[#8C2D19]">{fieldErrors.password}</p>
         )}
       </div>
+
+      {mode === "register" && (
+        <div className="space-y-3 pt-1">
+          <div className="space-y-1">
+            <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-snug text-[#1D3B2F]">
+              <input
+                type="checkbox"
+                checked={is18OrOver}
+                onChange={(e) => {
+                  setIs18OrOver(e.target.checked);
+                  clearFieldError("is18OrOver");
+                }}
+                className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+              />
+              <span>I&apos;m 18 or over.</span>
+            </label>
+            {fieldErrors.is18OrOver && (
+              <p className="pl-8 text-[12.5px] text-[#8C2D19]">
+                {fieldErrors.is18OrOver}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-relaxed text-[#1D3B2F]">
+              <input
+                type="checkbox"
+                checked={privacyAccepted}
+                onChange={(e) => {
+                  setPrivacyAccepted(e.target.checked);
+                  clearFieldError("privacyAccepted");
+                }}
+                className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+              />
+              <span>
+                I agree that Select Your Clinic can use my answers, and any
+                photos, X-rays, scans or scan links I share, to find a clinic
+                for me, and can share my photos, X-rays, scans and medical
+                details (never my contact details) with the clinics it suggests,
+                as set out in the{" "}
+                <Link
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-block rounded bg-[#F5DDD1] px-1.5 py-0.5 font-semibold text-[#8C3B1E] hover:bg-[#EECBB9] transition-colors"
+                >
+                  privacy policy
+                </Link>
+                .
+              </span>
+            </label>
+            {fieldErrors.privacyAccepted && (
+              <p className="pl-8 text-[12.5px] text-[#8C2D19]">
+                {fieldErrors.privacyAccepted}
+              </p>
+            )}
+          </div>
+
+          <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-snug text-[#1D3B2F]">
+            <input
+              type="checkbox"
+              checked={updatesOptIn}
+              onChange={(e) => setUpdatesOptIn(e.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+            />
+            <span>
+              Optional: send me occasional updates from Select Your Clinic.
+            </span>
+          </label>
+        </div>
+      )}
 
       <Button type="submit" fullWidth size="lg" loading={submitting}>
         {mode === "register" ? submitRegisterLabel : submitLoginLabel}

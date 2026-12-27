@@ -11,9 +11,9 @@ export interface ClinicLogoProps {
 }
 
 const SIZE_CLASSES: Record<NonNullable<ClinicLogoProps["size"]>, string> = {
-  sm: "h-10 w-16 px-2 py-1.5 rounded-xl",
-  md: "h-12 w-24 px-2.5 py-1.5 rounded-xl",
-  lg: "h-14 w-32 px-3 py-2 rounded-2xl",
+  sm: "h-11 w-28 px-3 py-2 rounded-xl",
+  md: "h-12 w-32 px-3 py-2 rounded-xl",
+  lg: "h-14 w-36 px-3.5 py-2.5 rounded-2xl",
 };
 
 /**
@@ -51,14 +51,15 @@ export function ClinicLogo({
     >
       {logoUrl ? (
         <img
-          src={logoUrl}
+          src={
+            logoUrl.startsWith("/public-media/") && !logoUrl.includes("?")
+              ? `${logoUrl}?v=2`
+              : logoUrl
+          }
           alt={`${clinicName} logo`}
           loading="eager"
           decoding="async"
-          className={[
-            "max-h-full max-w-full w-auto h-auto object-contain",
-            isDark ? "rounded-lg" : "",
-          ].join(" ")}
+          className="max-h-full max-w-full w-auto h-auto object-contain"
         />
       ) : (
         <span className="text-[13px] font-bold tracking-wide">{initials}</span>

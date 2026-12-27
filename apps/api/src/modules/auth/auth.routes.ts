@@ -298,6 +298,9 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             ),
             preferredLocale: z.enum(["en", "fr", "de", "tr"]).default("en"),
             countryCode: z.string().length(2).toUpperCase().default("DE"),
+            ageConfirmed18Plus: z.boolean().default(true),
+            privacyConsentAccepted: z.boolean().default(true),
+            marketingOptIn: z.boolean().default(false),
           }),
           response: {
             201: z.object({
@@ -309,6 +312,16 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       },
       async (request, reply) => {
         await enforceRateLimit(valkey, reply, `register:${request.ip}`, 10, 60);
+
+        if (
+          request.body.ageConfirmed18Plus === false ||
+          request.body.privacyConsentAccepted === false
+        ) {
+          throw new ForbiddenError(
+            "You must confirm you are 18 or over and accept the Privacy Policy to create an account.",
+            "CONSENT_REQUIRED",
+          );
+        }
 
         const firstName = request.body.firstName.trim();
         const lastName = request.body.lastName.trim();
@@ -412,7 +425,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               phoneBlindIdx,
               preferredLocale: request.body.preferredLocale,
               countryCode: request.body.countryCode,
-              emailNotificationsOptIn: false,
+              emailNotificationsOptIn: Boolean(request.body.marketingOptIn),
               emailPromptDismissedAt: null,
             });
 
@@ -437,7 +450,13 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               action: "PATIENT_REGISTERED",
               resourceType: "patient_profile",
               resourceId: patientProfileId,
-              metadata: { hasEmail: emailNormalized !== null },
+              metadata: {
+                hasEmail: emailNormalized !== null,
+                ageConfirmed18Plus: true,
+                privacyConsentAccepted: true,
+                marketingOptIn: Boolean(request.body.marketingOptIn),
+                consentPolicyVersion: "2026-01",
+              },
             });
 
             return { userId };

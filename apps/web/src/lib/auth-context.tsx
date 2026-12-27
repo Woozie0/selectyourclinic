@@ -25,6 +25,9 @@ export interface RegisterPatientInput {
   email?: string | null;
   preferredLocale?: "en" | "fr" | "de" | "tr";
   countryCode?: string;
+  ageConfirmed18Plus?: boolean;
+  privacyConsentAccepted?: boolean;
+  marketingOptIn?: boolean;
 }
 
 interface AuthContextValue {
@@ -52,10 +55,14 @@ function hasSessionHintCookie(): boolean {
 
 function setSessionHintCookie(present: boolean): void {
   if (typeof document === "undefined") return;
+  const secureFlag =
+    typeof window !== "undefined" && window.location.protocol === "https:"
+      ? "; Secure"
+      : "";
   if (present) {
-    document.cookie = "syc_has_session=1; Path=/; SameSite=Lax";
+    document.cookie = `syc_has_session=1; Path=/; SameSite=Lax${secureFlag}`;
   } else {
-    document.cookie = "syc_has_session=; Path=/; Max-Age=0; SameSite=Lax";
+    document.cookie = `syc_has_session=; Path=/; Max-Age=0; SameSite=Lax${secureFlag}`;
   }
 }
 

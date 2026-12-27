@@ -842,7 +842,25 @@ export function LandingExperience({
               <ShieldCheck className="h-4 w-4 text-[#E89A73] shrink-0" aria-hidden="true" />
               <span>© {new Date().getFullYear()} SelectYourClinic. All rights reserved.</span>
             </div>
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center gap-5">
+              <Link
+                href="/privacy"
+                className="hover:text-[#F3ECE1] transition-colors"
+              >
+                Privacy Policy
+              </Link>
+              <Link
+                href="/security"
+                className="hover:text-[#F3ECE1] transition-colors"
+              >
+                Security
+              </Link>
+              <Link
+                href="/cookies"
+                className="hover:text-[#F3ECE1] transition-colors"
+              >
+                Cookies
+              </Link>
               <button
                 type="button"
                 onClick={scrollToForm}

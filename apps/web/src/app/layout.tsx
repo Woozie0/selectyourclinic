@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
+import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { EmailOptInModal } from "@/components/EmailOptInModal";
 import { ToastProvider } from "@/design-system";
 
@@ -44,16 +45,47 @@ export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL || "https://selectyourclinic.com",
   ),
-  title: "SelectYourClinic — Choice, made clear.",
+  title: {
+    default: "SelectYourClinic — Find the Right Dental Clinic for You",
+    template: "%s | SelectYourClinic",
+  },
   description:
-    "Explore verified dental clinics freely, match based on your criteria, unlock indicative pricing, and message directly — 100% free for patients.",
+    "Compare audited dental clinics in Istanbul & abroad by stay length, visits, languages, and remote aftercare. Match freely and receive your personalized treatment plan and price after consultation — 100% free for patients.",
+  keywords: [
+    "SelectYourClinic",
+    "Select Your Clinic",
+    "dental clinic Turkey",
+    "verified dental clinics Istanbul",
+    "dental implants Turkey",
+    "dental veneers Istanbul",
+    "compare dental clinics abroad",
+    "international dental care",
+    "dental tourism Turkey",
+    "hollywood smile Istanbul",
+  ],
+  applicationName: "SelectYourClinic",
+  authors: [{ name: "SelectYourClinic", url: "https://selectyourclinic.com" }],
+  creator: "SelectYourClinic",
+  publisher: "SelectYourClinic",
+  category: "Health & Dental Care",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   alternates: {
-    canonical: "/",
+    canonical: "https://selectyourclinic.com/",
   },
   openGraph: {
     title: "SelectYourClinic — Choice, made clear.",
     description:
-      "Verified dental clinics, transparent comparison, remote aftercare, and encrypted messaging — 100% free for patients.",
+      "Compare audited dental clinics by stay length, visits, languages, and remote aftercare — personalized pricing revealed after your consultation. 100% free for patients.",
     url: "https://selectyourclinic.com",
     siteName: "SelectYourClinic",
     type: "website",
@@ -63,7 +95,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "SelectYourClinic — Choice, made clear.",
     description:
-      "Explore verified dental clinics freely and unlock pricing as soon as you match.",
+      "Compare audited dental clinics and receive your personalized treatment plan and price after consultation — 100% free for patients.",
   },
   icons: {
     icon: [
@@ -102,6 +134,7 @@ export default async function RootLayout({
           <ToastProvider>
             {children}
             <EmailOptInModal />
+            <CookieConsentBanner />
           </ToastProvider>
         </AuthProvider>
       </body>

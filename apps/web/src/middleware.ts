@@ -94,10 +94,17 @@ function applyBaselineSecurityHeaders(
 ): void {
   response.headers.set("X-Request-Id", requestId);
   response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Permitted-Cross-Domain-Policies", "none");
+  response.headers.set("Origin-Agent-Cluster", "?1");
+  response.headers.set(
+    "Cross-Origin-Opener-Policy",
+    "same-origin-allow-popups",
+  );
+  response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set(
     "Permissions-Policy",
-    "camera=(self), microphone=(), geolocation=(), payment=()",
+    "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), accelerometer=(), gyroscope=()",
   );
   response.headers.set("X-Frame-Options", "DENY");
 
@@ -232,6 +239,6 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|favicon\\.svg|apple-touch-icon-180\\.png|manifest\\.webmanifest|brand/).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|favicon\\.svg|apple-touch-icon-180\\.png|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|opengraph-image|\\.well-known/|brand/).*)",
   ],
 };
