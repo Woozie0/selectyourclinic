@@ -1,57 +1,42 @@
-# SelectYourClinic — Choice, made clear.
+# SelectYourClinic
 
-The website is **already built and live** here: **https://selectyourclinic-web.onrender.com**
+Patient platform and multi-tenant clinic portal for international dental care, running at [selectyourclinic.com](https://selectyourclinic.com).
 
----
+## Stack
 
-## How to Connect `selectyourclinic.com` on Dynadot (Takes 1 Minute — No Coding Needed)
+- **Web (`apps/web`):** Next.js 15 (standalone), React 19, Tailwind CSS, Framer Motion
+- **API (`apps/api`):** Fastify 5, TypeScript, Zod, Drizzle ORM
+- **Shared (`packages/shared-types`):** Shared types and match pricing state rules
+- **Database:** PostgreSQL 16 (Neon) with Row-Level Security (`syc_app` runtime role, `syc_migrator` for migrations)
+- **Cache:** Redis / Valkey (Upstash) for rate limits, lockouts, TOTP replay checks, OAuth state, and SSE tickets
+- **Storage:** S3-compatible object storage (`syc-medical-vault` private bucket, static `/public-media` for clinic logos and videos)
 
-Everything on the server side is already configured for **`selectyourclinic.com`**. You only need to paste **2 lines** into Dynadot:
+## Running locally
 
-1. Go to **[dynadot.com](https://www.dynadot.com)** and sign in.
-2. In the left menu, click **My Domains** → **Manage Domains**.
-3. Click **`selectyourclinic.com`**, then click **DNS Settings**.
-4. In the dropdown at the top, choose **Dynadot DNS**.
-5. Fill in these **exact 2 rows** (delete any old default/parking rows first):
+Requires Node 22+, `pnpm`, and Docker.
 
-### Row 1 — Under **Domain Record**
-| Record Type | IP Address or Target Host |
-| :--- | :--- |
-| **`A`** | **`216.24.57.1`** |
-
-### Row 2 — Under **Subdomain Records**
-| Subdomain | Record Type | IP Address or Target Host |
-| :--- | :--- | :--- |
-| **`www`** | **`CNAME`** | **`selectyourclinic-web.onrender.com`** |
-
-6. Click the **Save DNS** button at the bottom.
-7. Wait **5–10 minutes** and open **https://selectyourclinic.com** — HTTPS security (the padlock icon) activates automatically!
-
-> **Note:** On the free hosting tier, the first visit after 15 minutes of inactivity can take ~30 seconds to wake up the server, and then it runs fast.
-
----
-
-<details>
-<summary><strong>For Developers (Architecture, Full Deployment & Local Setup)</strong></summary>
-
-### Production Stack
-- **Frontend (`apps/web`):** Next.js 15 App Router on Render (`https://selectyourclinic-web.onrender.com`)
-- **Backend API (`apps/api`):** Fastify v5 + Drizzle ORM on Render (`https://selectyourclinic-api.onrender.com`)
-- **Database:** Neon Postgres (`FORCE ROW LEVEL SECURITY`, least-privilege `syc_app` role)
-- **Cache / Rate-Limiting / SSE Tickets:** Upstash Redis (`eu-central-1`, TLS)
-
-### Documentation
-- **[Full Technical Deployment & Infrastructure Guide](./docs/DEPLOYMENT_HANDOFF.md)** (Render Blueprint, Neon Postgres, Upstash Redis, Cloudflare R2 medical vault, and EU VPS Docker + Caddy)
-- **[System & Security Architecture](./docs/architecture/)**
-
-### Local Development
 ```bash
 cp .env.example .env
 pnpm install
-pnpm infra:up          # Postgres 16, Valkey 8, MinIO, Mailpit
-pnpm db:migrate        # Run Drizzle + SQL RLS migrations
-pnpm db:seed           # Seed 12 verified partner clinics
-pnpm dev               # Start API (:3001) + Web (:3000)
+pnpm infra:up      # Postgres 16, Valkey 8, MinIO, Mailpit
+pnpm db:migrate    # Drizzle + SQL RLS migrations
+pnpm db:seed       # Seed 12 clinics and local dev accounts
+pnpm dev           # API on :3001, Web on :3000
 ```
 
-</details>
+## Scripts
+
+```bash
+pnpm typecheck     # Type-check all workspace packages
+pnpm build         # Build shared-types, api, and web
+pnpm test          # Integration and security test suites
+pnpm infra:down    # Stop local Docker services
+```
+
+## Docs
+
+- [Documentation index](./docs/README.md)
+- [Production architecture](./docs/architecture/LIVE-PRODUCTION-ARCHITECTURE.md)
+- [Security architecture](./docs/architecture/LIVE-SECURITY-ARCHITECTURE.md)
+- [Deployment handoff](./docs/DEPLOYMENT_HANDOFF.md)
+- [Operations runbooks](./docs/operations/01-production-deployment-runbook.md)

@@ -14,6 +14,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { BlurredPriceReveal } from "@/components/BlurredPriceReveal";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
+import { ShareReferralCard } from "@/components/ShareReferralCard";
 import {
   Badge,
   Button,
@@ -318,6 +319,8 @@ function MatchesWorkspace() {
           })}
         </div>
       )}
+
+      <ShareReferralCard />
     </div>
   );
 }

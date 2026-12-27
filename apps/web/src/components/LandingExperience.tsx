@@ -200,8 +200,10 @@ export function LandingExperience({
 
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(null);
   const [formInView, setFormInView] = useState(false);
+  const [footerInView, setFooterInView] = useState(false);
   const [hasScrolled, setHasScrolled] = useState(false);
   const formSectionRef = useRef<HTMLElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const onScroll = () => {
@@ -213,18 +215,23 @@ export function LandingExperience({
   }, []);
 
   useEffect(() => {
-    const el = formSectionRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const formEl = formSectionRef.current;
+    const footEl = footerRef.current;
     const observer = new IntersectionObserver(
       (entries) => {
-        const entry = entries[0];
-        if (entry) {
-          setFormInView(entry.isIntersecting);
+        for (const entry of entries) {
+          if (entry.target === formEl) {
+            setFormInView(entry.isIntersecting);
+          } else if (entry.target === footEl) {
+            setFooterInView(entry.isIntersecting);
+          }
         }
       },
-      { threshold: 0.25 },
+      { threshold: 0.15 },
     );
-    observer.observe(el);
+    if (formEl) observer.observe(formEl);
+    if (footEl) observer.observe(footEl);
     return () => observer.disconnect();
   }, []);
 
@@ -784,7 +791,10 @@ export function LandingExperience({
       </section>
 
       {/* 7. EDITORIAL FOOTER WITH DIRECT SOCIAL MEDIA LINKS */}
-      <footer className="mt-auto border-t border-[#1D3B2F]/12 bg-[#1D3B2F] text-[#F3ECE1] pb-24 md:pb-10">
+      <footer
+        ref={footerRef}
+        className="mt-auto border-t border-[#1D3B2F]/12 bg-[#1D3B2F] text-[#F3ECE1] pb-24 md:pb-10"
+      >
         <div className="mx-auto max-w-[1200px] px-4 md:px-8 py-10 md:py-12 flex flex-col gap-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-md">
@@ -879,9 +889,9 @@ export function LandingExperience({
         </div>
       </footer>
 
-      {/* 8. STICKY FLOATING CTA BUTTON — Appears once the user starts scrolling, hides when form is in view */}
+      {/* 8. STICKY FLOATING CTA BUTTON — Appears once the user starts scrolling, hides when form or footer is in view */}
       <AnimatePresence>
-        {hasScrolled && !formInView && (
+        {hasScrolled && !formInView && !footerInView && (
           <motion.div
             initial={reduced ? false : { opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

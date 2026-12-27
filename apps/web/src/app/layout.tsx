@@ -5,6 +5,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { EmailOptInModal } from "@/components/EmailOptInModal";
+import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
 import { ToastProvider } from "@/design-system";
 
 const figtree = localFont({
@@ -135,6 +136,7 @@ export default async function RootLayout({
             {children}
             <EmailOptInModal />
             <CookieConsentBanner />
+            <PwaInstallPrompt />
           </ToastProvider>
         </AuthProvider>
       </body>

@@ -1,25 +1,30 @@
 {
- "name": "Select Your Clinic",
- "short_name": "Select Your Clinic",
- "background_color": "#F3ECE1",
- "theme_color": "#1D3B2F",
- "display": "standalone",
- "icons": [
-  {
-   "src": "icon-192.png",
-   "sizes": "192x192",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-512.png",
-   "sizes": "512x512",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-maskable-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "maskable"
-  }
- ]
+  "id": "/",
+  "name": "Select Your Clinic",
+  "short_name": "SelectYourClinic",
+  "description": "Compare audited dental clinics, match based on your needs, and receive your personalized treatment plan after consultation.",
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#F3ECE1",
+  "theme_color": "#1D3B2F",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

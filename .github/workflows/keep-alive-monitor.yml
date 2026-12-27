@@ -1,0 +1,36 @@
+name: Keep-Alive & Production Health Monitor
+
+on:
+  schedule:
+    # Ping every 10 minutes to keep Render free-tier Web & API warm and monitor uptime
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health-check:
+    name: Verify selectyourclinic.com & API readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping selectyourclinic.com landing page
+        run: |
+          status=$(curl -sS -o /dev/null -w "%{http_code}" --retry 2 --retry-delay 5 --max-time 45 "https://selectyourclinic.com/")
+          echo "Landing page HTTP status: $status"
+          test "$status" -eq 200
+
+      - name: Verify API + Neon Postgres + Upstash Redis readiness
+        run: |
+          body=$(curl -sS --retry 2 --retry-delay 5 --max-time 45 "https://selectyourclinic.com/health/ready")
+          echo "Health response: $body"
+          echo "$body" | grep -q '"status":"ready"'
+          echo "$body" | grep -q '"postgres":"up"'
+          echo "$body" | grep -q '"valkey":"up"'
+
+      - name: Verify live clinic catalog endpoint
+        run: |
+          status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "https://selectyourclinic.com/api/v1/clinics")
+          echo "Clinics API HTTP status: $status"
+          test "$status" -eq 200

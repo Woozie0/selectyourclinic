@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RequirePatientAuth } from "@/components/RequirePatientAuth";
+import { ShareReferralCard } from "@/components/ShareReferralCard";
 import {
   Badge,
   Button,
@@ -385,6 +386,8 @@ function PrivacyWorkspace() {
               </Button>
             </form>
           </Card>
+
+          <ShareReferralCard />
         </>
       )}
 
