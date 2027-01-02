@@ -229,6 +229,7 @@ export async function buildApp(
   const valkey = getValkey();
   app.addHook("onRequest", async (request, reply) => {
     if (
+      request.url === "/health" ||
       request.url.startsWith("/health/") ||
       request.url === "/metrics" ||
       request.url.startsWith("/api/v1/webhooks/")

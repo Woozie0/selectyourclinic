@@ -6,6 +6,20 @@ import { pingValkey } from "../../infra/valkey.js";
 
 export const healthRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
+    "/health",
+    {
+      schema: {
+        tags: ["Health"],
+        summary: "Lightweight unauthenticated health probe",
+        response: {
+          200: z.object({ status: z.literal("ok") }),
+        },
+      },
+    },
+    async () => ({ status: "ok" as const }),
+  );
+
+  app.get(
     "/health/live",
     {
       schema: {

@@ -166,7 +166,11 @@ export function middleware(request: NextRequest) {
   }
 
   // 2. Runtime proxy rewrites for API & Health (works cleanly across Docker standalone / env switches)
-  if (pathname.startsWith("/api/v1/") || pathname.startsWith("/health/")) {
+  if (
+    pathname.startsWith("/api/v1/") ||
+    pathname === "/health" ||
+    pathname.startsWith("/health/")
+  ) {
     const forwardedProto =
       request.headers.get("x-forwarded-proto") ??
       request.nextUrl.protocol.replace(":", "");
