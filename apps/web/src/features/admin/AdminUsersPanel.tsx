@@ -1,10 +1,37 @@
 "use client";
 
 import React, { useState } from "react";
+import { Check, Copy } from "lucide-react";
 import { Badge, Button, Card, Modal, Skeleton, useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { downloadCsv } from "./csv";
+
+function formatDeviceSummary(u: AdminUserRow): string | null {
+  if (!u.lastDeviceType && !u.lastOs && !u.lastBrowser && !u.lastDeviceModel) {
+    return null;
+  }
+  const typeLabel =
+    u.lastDeviceType === "mobile"
+      ? "Mobile"
+      : u.lastDeviceType === "tablet"
+        ? "Tablet"
+        : u.lastDeviceType === "desktop"
+          ? "Desktop"
+          : "Device";
+  const details = [u.lastOs, u.lastBrowser].filter(Boolean).join(", ");
+  if (u.lastDeviceModel) {
+    return details
+      ? `${typeLabel} · ${u.lastDeviceModel} (${details})`
+      : `${typeLabel} · ${u.lastDeviceModel}`;
+  }
+  return details ? `${typeLabel} · ${details}` : typeLabel;
+}
+
+function formatLocationSummary(u: AdminUserRow): string {
+  const parts = [u.lastCity, u.lastCountry].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : "Unknown";
+}
 
 const ROLE_LABELS: Record<AdminUserRow["role"], string> = {
   SUPER_ADMIN: "Super Admin",
@@ -33,6 +60,15 @@ export interface AdminUserRow {
   emailNotificationsOptIn: boolean;
   clinicName: string | null;
   matchesCount: number;
+  lastIp?: string | null;
+  lastCountry?: string | null;
+  lastRegion?: string | null;
+  lastCity?: string | null;
+  lastDeviceType?: string | null;
+  lastOs?: string | null;
+  lastBrowser?: string | null;
+  lastDeviceModel?: string | null;
+  lastSeenAt?: string | null;
   createdAt: string;
 }
 
@@ -69,6 +105,15 @@ export function AdminUsersPanel({
   const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [copiedIpId, setCopiedIpId] = useState<string | null>(null);
+
+  function copyIp(userId: string, ip: string) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(ip);
+      setCopiedIpId(userId);
+      setTimeout(() => setCopiedIpId((prev) => (prev === userId ? null : prev)), 1500);
+    }
+  }
 
   async function confirmRemoveAccount() {
     if (!deleteTarget || deleteConfirmText.trim() !== "DELETE") return;
@@ -299,6 +344,42 @@ export function AdminUsersPanel({
                     {u.role === "PATIENT" && <span>{u.matchesCount} matches</span>}
                     <span>Joined {new Date(u.createdAt).toLocaleDateString()}</span>
                   </div>
+
+                  {/* Offline Client Telemetry (Device, Approximate Location, and SUPER_ADMIN IP) */}
+                  {(formatDeviceSummary(u) || u.lastCountry || u.lastCity || (isSuperAdmin && u.lastIp)) && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[12px] text-[#3F594E]">
+                      {formatDeviceSummary(u) && (
+                        <span>
+                          <span className="text-[#1D3B2F]/55">Device:</span>{" "}
+                          <span className="text-[#1D3B2F]">{formatDeviceSummary(u)}</span>
+                        </span>
+                      )}
+                      <span>
+                        <span className="text-[#1D3B2F]/55">Location:</span>{" "}
+                        <span className="text-[#1D3B2F]">{formatLocationSummary(u)}</span>
+                      </span>
+                      {isSuperAdmin && u.lastIp && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="text-[#1D3B2F]/55">IP:</span>
+                          <code className="font-mono text-xs text-[#1D3B2F]">
+                            {u.lastIp}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => copyIp(u.id, u.lastIp!)}
+                            aria-label="Copy IP address"
+                            className="inline-flex items-center text-[#1D3B2F]/55 hover:text-[#1D3B2F] transition-colors cursor-pointer"
+                          >
+                            {copiedIpId === u.id ? (
+                              <Check className="h-3.5 w-3.5 text-[#2E7D5B]" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">

@@ -142,6 +142,15 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     isActive: boolean("is_active").notNull().default(true),
     isTestAccount: boolean("is_test_account").notNull().default(false),
+    lastIp: text("last_ip"),
+    lastCountry: text("last_country"),
+    lastRegion: text("last_region"),
+    lastCity: text("last_city"),
+    lastDeviceType: text("last_device_type"),
+    lastOs: text("last_os"),
+    lastBrowser: text("last_browser"),
+    lastDeviceModel: text("last_device_model"),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

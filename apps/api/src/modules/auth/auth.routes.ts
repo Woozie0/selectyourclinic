@@ -51,6 +51,10 @@ import {
   recordLoginFailure,
 } from "../../security/rate-limit.js";
 import { writeAuditLog, writeSystemAuditLog } from "../audit/audit.service.js";
+import {
+  buildUserTelemetryUpdate,
+  extractClientMetadata,
+} from "../../services/clientMetadata.js";
 
 const REFRESH_TTL_SECONDS = 7 * 24 * 3600; // 7 days
 const GOOGLE_OAUTH_STATE_TTL_SECONDS = 600; // 10 minutes
@@ -440,6 +444,9 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               );
             }
 
+            const telemetry = buildUserTelemetryUpdate(
+              extractClientMetadata(request),
+            );
             await tx.insert(users).values({
               id: userId,
               role: assignedRole,
@@ -448,6 +455,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               phoneBlindIdx,
               passwordHash,
               isActive: true,
+              ...telemetry,
             });
 
             await tx.insert(patientProfiles).values({
@@ -740,6 +748,10 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
         const rawRefreshToken = generateOpaqueRefreshToken();
         const refreshTokenHash = sha256Hex(rawRefreshToken);
 
+        const loginTelemetry = buildUserTelemetryUpdate(
+          extractClientMetadata(request),
+        );
+
         await withDbContext(
           {
             userId: lookup.user.id,
@@ -755,6 +767,11 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               mfaVerified: false,
               expiresAt: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
             });
+
+            await tx
+              .update(users)
+              .set(loginTelemetry)
+              .where(eq(users.id, lookup.user.id));
 
             await writeAuditLog(tx, {
               actorUserId: lookup.user.id,
@@ -1932,10 +1949,14 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           const familyId = randomUUID();
           const expiresAt = new Date(Date.now() + REFRESH_TTL_SECONDS * 1000);
 
+          const oauthTelemetry = buildUserTelemetryUpdate(
+            extractClientMetadata(req),
+          );
+
           const sessionId = await withDbContext(
             {
-              userId: "00000000-0000-0000-0000-000000000000",
-              role: "PLATFORM_ADMIN",
+              userId: user.id,
+              role: user.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "PLATFORM_ADMIN",
             },
             async (tx) => {
               const [sess] = await tx
@@ -1948,6 +1969,10 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                   expiresAt,
                 })
                 .returning({ id: userSessions.id });
+              await tx
+                .update(users)
+                .set(oauthTelemetry)
+                .where(eq(users.id, user.id));
               return sess!.id;
             },
           );

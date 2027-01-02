@@ -26,6 +26,7 @@ import {
 } from "../../security/errors.js";
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { writeAuditLog, writeSystemAuditLog } from "../audit/audit.service.js";
+import { NULLIFIED_TELEMETRY_FIELDS } from "../../services/clientMetadata.js";
 import { executeApprovedAdminAction } from "./maker-checker.service.js";
 
 const ApprovalItemSchema = z.object({
@@ -501,6 +502,7 @@ export function createSuperAdminApprovalsRoutes(
                 ),
                 phoneBlindIdx: null,
                 passwordHash: "SHREDDED_ACCOUNT_LOCKED",
+                ...NULLIFIED_TELEMETRY_FIELDS,
                 updatedAt: new Date(),
               })
               .where(eq(users.id, target.id));

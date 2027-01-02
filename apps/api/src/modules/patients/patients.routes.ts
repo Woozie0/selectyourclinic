@@ -28,6 +28,7 @@ import {
 } from "../../security/errors.js";
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { writeAuditLog } from "../audit/audit.service.js";
+import { NULLIFIED_TELEMETRY_FIELDS } from "../../services/clientMetadata.js";
 
 export interface PatientsPluginDeps {
   env: AppEnv;
@@ -893,6 +894,7 @@ export function createPatientsRoutes(
                   deps.env.SYC_BLIND_INDEX_PEPPER_HEX,
                 ),
                 phoneBlindIdx: null,
+                ...NULLIFIED_TELEMETRY_FIELDS,
                 updatedAt: new Date(),
               })
               .where(eq(users.id, actor.userId));
