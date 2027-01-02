@@ -197,9 +197,10 @@ function CaseFirstMatchingFlow() {
   const voiceChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
 
-  // Quick phone-first account fields if guest reaches Step 4
+  // Quick account fields if guest reaches Step 4 (both email and phone required)
   const [quickFirst, setQuickFirst] = useState("");
   const [quickLast, setQuickLast] = useState("");
+  const [quickEmail, setQuickEmail] = useState("");
   const [quickPhone, setQuickPhone] = useState("");
   const [quickCountry, setQuickCountry] = useState("GB");
   const [quickPassword, setQuickPassword] = useState("");
@@ -378,6 +379,10 @@ function CaseFirstMatchingFlow() {
         setQuickError("Enter your first and last name (at least 2 characters).");
         return;
       }
+      if (!quickEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(quickEmail.trim())) {
+        setQuickError("Enter a valid email address.");
+        return;
+      }
       if (!isValidE164(quickPhone)) {
         setQuickError("Enter a valid international phone number.");
         return;
@@ -394,6 +399,7 @@ function CaseFirstMatchingFlow() {
         await registerPatient({
           firstName: quickFirst.trim(),
           lastName: quickLast.trim(),
+          email: quickEmail.trim().toLowerCase(),
           phone: quickPhone,
           password: quickPassword,
           preferredLocale,
@@ -1216,7 +1222,7 @@ function CaseFirstMatchingFlow() {
                   Create your free encrypted case access (15 seconds)
                 </h2>
                 <p className="text-[13.5px] text-[#3F594E]">
-                  100% free, no email required — or{" "}
+                  Free for patients — or{" "}
                   <Link
                     href="/login?next=/onboarding"
                     className="font-semibold text-[#A4522C] underline"
@@ -1233,11 +1239,12 @@ function CaseFirstMatchingFlow() {
                 </p>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="text"
                   name="firstName"
                   autoComplete="given-name"
+                  required
                   placeholder="First name"
                   value={quickFirst}
                   onChange={(e) => {
@@ -1250,6 +1257,7 @@ function CaseFirstMatchingFlow() {
                   type="text"
                   name="lastName"
                   autoComplete="family-name"
+                  required
                   placeholder="Last name"
                   value={quickLast}
                   onChange={(e) => {
@@ -1259,6 +1267,20 @@ function CaseFirstMatchingFlow() {
                   className="min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
                 />
               </div>
+              <input
+                type="email"
+                name="email"
+                inputMode="email"
+                autoComplete="email"
+                required
+                placeholder="Email address"
+                value={quickEmail}
+                onChange={(e) => {
+                  setQuickEmail(e.target.value);
+                  setQuickError(null);
+                }}
+                className="w-full min-h-[46px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3.5 text-[15px]"
+              />
               <PhoneCountryInput
                 id="onb-quick-phone"
                 value={quickPhone}

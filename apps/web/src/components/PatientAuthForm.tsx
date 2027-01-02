@@ -57,9 +57,10 @@ export function PatientAuthForm({
     window.location.href = `/api/v1/auth/google/start?next=${nextParam}`;
   }
 
-  // Register fields (phone-first, no email required)
+  // Register fields (both email and phone are mandatory)
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [countryCode, setCountryCode] = useState("GB");
   const [password, setPassword] = useState("");
@@ -95,6 +96,10 @@ export function PatientAuthForm({
     }
     if (lastName.trim().length < 2) {
       errors.lastName = "Enter your last name (at least 2 characters).";
+    }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      errors.email = "Enter a valid email address.";
     }
     if (!phone || !isValidE164(phone)) {
       errors.phone =
@@ -137,6 +142,7 @@ export function PatientAuthForm({
         const user = await registerPatient({
           firstName: firstName.trim(),
           lastName: lastName.trim(),
+          email: email.trim().toLowerCase(),
           phone,
           password,
           preferredLocale: "en",
@@ -152,6 +158,11 @@ export function PatientAuthForm({
             setFieldErrors({
               phone:
                 "This phone number is already registered. Try signing in instead.",
+            });
+          } else if (err.code === "EMAIL_ALREADY_REGISTERED") {
+            setFieldErrors({
+              email:
+                "This email address is already registered. Try signing in instead.",
             });
           } else {
             setFormError(err.detail);
@@ -218,7 +229,7 @@ export function PatientAuthForm({
       <div className="relative flex items-center py-0.5">
         <div className="flex-grow border-t border-[#1D3B2F]/14" />
         <span className="mx-3 shrink-0 text-[12px] font-medium uppercase tracking-wider text-[#3F594E]">
-          {mode === "register" ? "or with phone" : "or"}
+          {mode === "register" ? "or with email & phone" : "or"}
         </span>
         <div className="flex-grow border-t border-[#1D3B2F]/14" />
       </div>
@@ -301,6 +312,37 @@ export function PatientAuthForm({
                 </p>
               )}
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="syc-reg-email"
+              className="block text-[14px] font-semibold text-[#1D3B2F]"
+            >
+              Email address
+            </label>
+            <input
+              id="syc-reg-email"
+              name="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearFieldError("email");
+              }}
+              placeholder="alex.morgan@example.com"
+              aria-invalid={Boolean(fieldErrors.email)}
+              className={[
+                "w-full min-h-[46px] rounded-xl border bg-[#FFFDF8] px-3.5 text-[16px] text-[#1D3B2F] placeholder:text-[#3F594E]/55 focus:outline-none focus:border-[#1D3B2F]",
+                fieldErrors.email ? "border-[#8C2D19]" : "border-[#1D3B2F]/25",
+              ].join(" ")}
+            />
+            {fieldErrors.email && (
+              <p className="text-[13px] text-[#8C2D19]">{fieldErrors.email}</p>
+            )}
           </div>
 
           <div className="space-y-1">

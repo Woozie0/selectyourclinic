@@ -20,9 +20,9 @@ import {
 export interface RegisterPatientInput {
   firstName: string;
   lastName: string;
+  email: string;
   phone: string;
   password: string;
-  email?: string | null;
   preferredLocale?: "en" | "fr" | "de" | "tr";
   countryCode?: string;
   ageConfirmed18Plus?: boolean;
@@ -112,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const payload: Record<string, unknown> = {
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
+      email: input.email.trim().toLowerCase(),
       phone: input.phone.trim(),
       password: input.password,
       preferredLocale: input.preferredLocale ?? "en",
@@ -120,9 +121,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       privacyConsentAccepted: input.privacyConsentAccepted ?? true,
       marketingOptIn: input.marketingOptIn ?? false,
     };
-    if (input.email && input.email.trim()) {
-      payload.email = input.email.trim();
-    }
     const res = await apiRequest<AuthResponse>(
       "/api/v1/auth/register-patient",
       {

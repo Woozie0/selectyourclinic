@@ -319,11 +319,12 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                 return normalized;
               }),
             password: z.string().min(6).max(128),
-            email: z.preprocess(
-              (val) =>
-                typeof val === "string" && val.trim() === "" ? undefined : val,
-              z.string().trim().email().max(254).nullable().optional(),
-            ),
+            email: z
+              .string({ required_error: "A valid email address is required" })
+              .trim()
+              .toLowerCase()
+              .email("Enter a valid email address")
+              .max(254),
             preferredLocale: z.enum(["en", "fr", "de", "tr"]).default("en"),
             countryCode: z.string().length(2).toUpperCase().default("DE"),
             ageConfirmed18Plus: z.boolean().default(true),
@@ -421,19 +422,22 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               );
             }
 
-            if (emailBlindIdx) {
-              const existingEmail = await tx
-                .select({ id: users.id })
-                .from(users)
-                .where(eq(users.emailBlindIdx, emailBlindIdx))
-                .limit(1);
+            const existingEmail = await tx
+              .select({ id: users.id })
+              .from(users)
+              .where(
+                or(
+                  eq(users.emailBlindIdx, emailBlindIdx!),
+                  eq(users.emailNormalized, emailNormalized!),
+                ),
+              )
+              .limit(1);
 
-              if (existingEmail[0]) {
-                throw new ConflictError(
-                  "An account with this email already exists",
-                  "EMAIL_ALREADY_REGISTERED",
-                );
-              }
+            if (existingEmail[0]) {
+              throw new ConflictError(
+                "An account with this email address already exists",
+                "EMAIL_ALREADY_REGISTERED",
+              );
             }
 
             await tx.insert(users).values({
