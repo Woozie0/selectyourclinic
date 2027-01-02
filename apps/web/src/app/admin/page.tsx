@@ -360,26 +360,24 @@ function AdminConsole() {
 
         <div className="px-4 py-4 border-t border-[#F3ECE1]/10 space-y-2">
           {isSuperAdmin && (
-            <>
-              <Link
-                href="/admin/approvals"
-                className="flex items-center justify-between w-full rounded-xl bg-[#F3ECE1]/12 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/20 transition-colors"
-              >
-                <span>Approvals</span>
-                {pendingApprovalsCount > 0 && (
-                  <span className="rounded-md bg-[#C4693F] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFFDF8]">
-                    {pendingApprovalsCount}
-                  </span>
-                )}
-              </Link>
-              <Link
-                href="/admin/patient-preview"
-                className="block w-full text-center rounded-xl bg-[#C4693F]/90 px-3 py-2 text-[13px] font-semibold text-[#FFFDF8] hover:bg-[#C4693F] transition-colors"
-              >
-                Patient Test Mode
-              </Link>
-            </>
+            <Link
+              href="/admin/approvals"
+              className="flex items-center justify-between w-full rounded-xl bg-[#F3ECE1]/12 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/20 transition-colors"
+            >
+              <span>Approvals</span>
+              {pendingApprovalsCount > 0 && (
+                <span className="rounded-md bg-[#C4693F] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFFDF8]">
+                  {pendingApprovalsCount}
+                </span>
+              )}
+            </Link>
           )}
+          <Link
+            href="/admin/patient-preview"
+            className="block w-full text-center rounded-xl bg-[#C4693F]/90 px-3 py-2 text-[13px] font-semibold text-[#FFFDF8] hover:bg-[#C4693F] transition-colors"
+          >
+            Patient Test Mode
+          </Link>
           <button
             type="button"
             onClick={handleLogout}
@@ -407,21 +405,19 @@ function AdminConsole() {
           </div>
           <div className="flex items-center gap-2">
             {isSuperAdmin && (
-              <>
-                <Link
-                  href="/admin/approvals"
-                  className="rounded-lg bg-[#F3ECE1]/15 px-2.5 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
-                >
-                  Approvals{pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
-                </Link>
-                <Link
-                  href="/admin/patient-preview"
-                  className="rounded-lg bg-[#C4693F] px-2.5 py-1.5 text-[12px] font-semibold text-[#FFFDF8]"
-                >
-                  Test Mode
-                </Link>
-              </>
+              <Link
+                href="/admin/approvals"
+                className="rounded-lg bg-[#F3ECE1]/15 px-2.5 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
+              >
+                Approvals{pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
+              </Link>
             )}
+            <Link
+              href="/admin/patient-preview"
+              className="rounded-lg bg-[#C4693F] px-2.5 py-1.5 text-[12px] font-semibold text-[#FFFDF8]"
+            >
+              Test Mode
+            </Link>
             <button
               type="button"
               onClick={handleLogout}

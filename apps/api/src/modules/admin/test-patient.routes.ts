@@ -148,7 +148,7 @@ export function createAdminTestPatientRoutes(
     const adminOnly = [
       deps.guards.requireAuth,
       deps.guards.requireMfaForPrivilegedRoles,
-      deps.guards.requireRoles(["SUPER_ADMIN"]),
+      deps.guards.requireRoles(["PLATFORM_ADMIN", "SUPER_ADMIN"]),
     ];
 
     async function provisionFreshTestPatient(adminUserId: string) {
@@ -649,7 +649,7 @@ export function createAdminTestPatientRoutes(
         const actor = request.actor!;
         let adminUserId: string;
 
-        if (actor.role === "SUPER_ADMIN") {
+        if (actor.role === "SUPER_ADMIN" || actor.role === "PLATFORM_ADMIN") {
           if (!actor.mfa) {
             throw new ForbiddenError(
               "Two-factor authentication (TOTP) is required",
@@ -789,7 +789,8 @@ export function createAdminTestPatientRoutes(
             if (
               !adminUser ||
               !adminUser.isActive ||
-              adminUser.role !== "SUPER_ADMIN"
+              (adminUser.role !== "SUPER_ADMIN" &&
+                adminUser.role !== "PLATFORM_ADMIN")
             ) {
               return null;
             }
@@ -867,9 +868,13 @@ export function createAdminTestPatientRoutes(
           await valkey.set(`session:revoked:${sid}`, "1", "EX", 900);
         }
 
+        const restoredRole = adminLookup.adminUser.role as
+          | "PLATFORM_ADMIN"
+          | "SUPER_ADMIN";
+
         const adminAccessToken = await deps.jwtService.signAccessToken({
           sub: adminLookup.adminUser.id,
-          role: "SUPER_ADMIN",
+          role: restoredRole,
           cid: null,
           mfa: returnClaims.mfa,
           sid: restoredSessionId,
@@ -908,7 +913,7 @@ export function createAdminTestPatientRoutes(
           redirectTo: "/admin/patient-preview",
           user: {
             id: adminLookup.adminUser.id,
-            role: "SUPER_ADMIN",
+            role: restoredRole,
             clinicId: null,
             mfaRequired: true,
             mfaEnrolled: adminLookup.mfaEnrolled,

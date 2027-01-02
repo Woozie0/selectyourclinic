@@ -457,7 +457,7 @@ describe("SUPER_ADMIN Exclusivity, Target Shield & Maker-Checker Security Suite"
       url: "/api/v1/admin/test-patient/status",
       headers: { authorization: `Bearer ${regularAdminToken}` },
     });
-    expect(testModeRes.statusCode).toBe(403);
+    expect(testModeRes.statusCode).toBe(200);
   });
 
   it("5. SUPER_ADMIN approves pending action atomically once; replay returns 409; reject works cleanly", async () => {
