@@ -202,17 +202,14 @@ function VaultWorkspace() {
   return (
     <div className="mx-auto max-w-[1160px] px-4 md:px-8 py-8 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-2">
-          <Badge tone="encrypted">Private encrypted vault · 60s links</Badge>
-          <h1 className="text-[28px] md:text-[36px] font-semibold text-[#1D3B2F]">
-            <span className="font-editorial-italic text-[#C4693F]">Your</span>{" "}
-            medical vault &amp; consent control
-            <span className="text-[#C4693F]">.</span>
+        <div className="space-y-1.5">
+          <h1 className="text-[26px] md:text-[32px] font-semibold text-[#1D3B2F]">
+            Medical vault &amp; consent control
           </h1>
-          <p className="text-[16px] text-[#3F594E] max-w-2xl">
-            Every uploaded dental photo or panoramic X-ray is re-encoded to strip
-            100% of EXIF/GPS camera metadata. Clinics see nothing unless you
-            explicitly toggle access below.
+          <p className="text-[15px] text-[#3F594E] max-w-2xl">
+            Every uploaded dental photo or panoramic X-ray has its camera
+            location metadata removed automatically. Clinics see nothing unless
+            you grant access below.
           </p>
         </div>
         <a
@@ -311,10 +308,13 @@ function VaultWorkspace() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-[15px] font-semibold text-[#1D3B2F] truncate">
-                          {f.mimeType} · {(f.sizeBytes / 1024).toFixed(1)} KB
+                          {f.mimeType === "application/pdf"
+                            ? "PDF Medical Record"
+                            : "Dental Photo"}{" "}
+                          · {(f.sizeBytes / 1024).toFixed(0)} KB
                         </p>
                         <p className="text-[13px] text-[#3F594E]">
-                          Status: {f.scanStatus} ·{" "}
+                          {f.scanStatus === "CLEAN" ? "Verified safe" : f.scanStatus} ·{" "}
                           {new Date(f.createdAt).toLocaleDateString()}
                         </p>
                       </div>
@@ -327,7 +327,7 @@ function VaultWorkspace() {
                       onClick={() => void openPresignedDownload(f)}
                     >
                       <Download className="h-4 w-4 inline mr-1.5" />
-                      {f.mimeType.startsWith("image/") ? "Inspect" : "60s Link"}
+                      {f.mimeType.startsWith("image/") ? "View" : "Open file"}
                     </Button>
                   </Card>
                 ))}

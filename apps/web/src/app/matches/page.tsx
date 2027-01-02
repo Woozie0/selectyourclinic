@@ -122,11 +122,10 @@ function MatchesWorkspace() {
     <div className="mx-auto max-w-[1160px] px-4 md:px-8 py-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F]">
-            <span className="font-editorial-italic text-[#C4693F]">Your</span>{" "}
-            matches &amp; offers<span className="text-[#C4693F]">.</span>
+          <h1 className="text-[26px] md:text-[32px] font-semibold text-[#1D3B2F]">
+            Your matches &amp; offers
           </h1>
-          <p className="text-[16px] text-[#3F594E]">
+          <p className="text-[15px] text-[#3F594E]">
             Select 2 to 4 clinics to compare side by side, or open encrypted
             chat.
           </p>

@@ -200,12 +200,13 @@ function PrivacyWorkspace() {
     <div className="mx-auto max-w-2xl px-4 py-8 md:py-12 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <Badge tone="encrypted">AES-256-GCM Envelope Encryption</Badge>
-          <h1 className="text-[28px] md:text-[34px] font-semibold text-[#1D3B2F]">
-            Account &amp;{" "}
-            <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-            privacy<span className="text-[#C4693F]">.</span>
+          <h1 className="text-[26px] md:text-[32px] font-semibold text-[#1D3B2F]">
+            Account &amp; privacy
           </h1>
+          <p className="text-[14.5px] text-[#3F594E]">
+            Your details and medical notes are stored encrypted with your
+            personal key.
+          </p>
         </div>
         <Button
           variant="secondary"
@@ -397,11 +398,11 @@ function PrivacyWorkspace() {
           <Shield className="h-5 w-5 text-[#8C2D19] shrink-0 mt-1" />
           <div className="space-y-1">
             <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
-              GDPR Right to Erasure (Crypto-Shredding)
+              Delete account &amp; medical records
             </h2>
             <p className="text-[14px] text-[#3F594E]">
-              Permanently destroys your personal encryption key (DEK), revokes
-              all consents and active sessions, and renders your medical data
+              Permanently destroys your personal encryption key, revokes all
+              clinic consents and active sessions, and makes your medical data
               and conversations permanently unreadable.
             </p>
           </div>

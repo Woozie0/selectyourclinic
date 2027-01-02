@@ -510,53 +510,64 @@ function CaseFirstMatchingFlow() {
   }
 
   // =========================================================================
-  // PHASE 2: MATCHING ANIMATION (2–3 SECONDS)
+  // PHASE 2: CALM BREATHING EDITORIAL MATCHING TRANSITION (REAL CRITERIA TICKS)
   // =========================================================================
   if (phase === "matching") {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 md:py-24">
+      <div className="mx-auto max-w-lg px-4 py-16 md:py-24">
         <Card
           surface="warm-white"
-          className="p-8 md:p-12 text-center space-y-7 border border-[#1D3B2F]/14"
+          className="p-8 md:p-10 space-y-7 border border-[#1D3B2F]/14"
         >
-          <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
-            <motion.div
-              animate={{ rotate: 360 }}
-              transition={{ duration: 2.2, repeat: Infinity, ease: "linear" }}
-              className="absolute inset-0 rounded-full border-2 border-[#1D3B2F]/12 border-t-[#C4693F]"
-            />
-            <motion.div
-              animate={{ scale: [1, 1.12, 1] }}
-              transition={{ duration: 1.4, repeat: Infinity, ease: "easeInOut" }}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-[#1D3B2F] text-[#F3ECE1]"
-            >
-              <span className="font-editorial-italic text-[26px] text-[#E89A73] leading-none">
-                y
-              </span>
-            </motion.div>
-          </div>
-
           <div className="space-y-2">
-            <h1 className="text-[24px] md:text-[28px] font-semibold text-[#1D3B2F] leading-tight">
-              Analyzing your case &amp; finding{" "}
-              <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-              best clinic match…
-            </h1>
-            <p className="text-[15px] text-[#3F594E]">
-              {MATCHING_STAGES[matchingStageIdx]}
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-[#A4522C]">
+              Clinical Matching
             </p>
+            <motion.h1
+              animate={{ opacity: [0.78, 1, 0.78] }}
+              transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+              className="text-[24px] md:text-[28px] font-semibold text-[#1D3B2F] leading-tight"
+            >
+              Reviewing your case and finding your best clinic match
+            </motion.h1>
           </div>
 
-          <div className="mx-auto max-w-xs h-1.5 w-full rounded-full bg-[#1D3B2F]/10 overflow-hidden">
-            <motion.div
-              initial={{ width: "12%" }}
-              animate={{ width: "96%" }}
-              transition={{ duration: 2.3, ease: "easeInOut" }}
-              className="h-full rounded-full bg-[#C4693F]"
-            />
-          </div>
+          <ul className="divide-y divide-[#1D3B2F]/10 border-y border-[#1D3B2F]/10">
+            {MATCHING_STAGES.map((label, idx) => {
+              const completed = idx < matchingStageIdx;
+              const active = idx === matchingStageIdx;
+              return (
+                <li
+                  key={label}
+                  className="py-3.5 flex items-center gap-3 text-[14.5px]"
+                >
+                  <span
+                    className={[
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors",
+                      completed
+                        ? "bg-[#1D3B2F] text-[#F3ECE1]"
+                        : active
+                          ? "border-2 border-[#C4693F]"
+                          : "border border-[#1D3B2F]/25",
+                    ].join(" ")}
+                  >
+                    {completed && <Check className="h-3 w-3" aria-hidden="true" />}
+                  </span>
+                  <span
+                    className={
+                      completed || active
+                        ? "font-medium text-[#1D3B2F]"
+                        : "text-[#3F594E]/70"
+                    }
+                  >
+                    {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
 
-          <p className="text-[12.5px] text-[#3F594E]">
+          <p className="text-[13px] text-[#3F594E]">
             Your identity remains protected behind your anonymous case number.
           </p>
         </Card>
@@ -565,7 +576,7 @@ function CaseFirstMatchingFlow() {
   }
 
   // =========================================================================
-  // PHASE 3: CLINIC MATCH REVEAL (ONLY APPROVE -> TREATMENT PLAN & PRICING)
+  // PHASE 3: CLINIC MATCH REVEAL (FLATTENED 1PX DIVIDERS, REAL PROFILE SNAPSHOT)
   // =========================================================================
   if (phase === "reveal") {
     const activeMatch = matchedClinics[revealIdx] ?? null;
@@ -578,7 +589,7 @@ function CaseFirstMatchingFlow() {
               Your case has been saved
             </h1>
             <p className="text-[15px] text-[#3F594E]">
-              Explore our verified clinics or talk directly with your dental
+              Explore our audited clinics or talk directly with your dental
               consultant to review your options.
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
@@ -597,13 +608,12 @@ function CaseFirstMatchingFlow() {
     }
 
     return (
-      <div className="mx-auto max-w-3xl px-4 py-8 md:py-12 space-y-6">
-        <div className="space-y-2 text-center md:text-left">
+      <div className="mx-auto max-w-2xl px-4 py-8 md:py-12 space-y-6">
+        <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#DDE6DB] px-3.5 py-1 text-[12.5px] font-semibold text-[#1D3B2F]">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Tailored match · {activeMatch.suitabilityScore}% case fit
-            </div>
+            <span className="text-[12.5px] font-semibold uppercase tracking-wider text-[#A4522C]">
+              Matched to your case · {activeMatch.suitabilityScore}% clinical fit
+            </span>
             {voice.supported && (
               <button
                 type="button"
@@ -626,17 +636,14 @@ function CaseFirstMatchingFlow() {
               </button>
             )}
           </div>
-          <h1 className="text-[28px] md:text-[36px] font-semibold leading-tight text-[#1D3B2F]">
-            Based on your case, we&apos;ve matched{" "}
-            <span className="font-editorial-italic text-[#C4693F]">you</span>{" "}
-            with {activeMatch.clinicName}
-            <span className="text-[#C4693F]">.</span>
+          <h1 className="text-[26px] md:text-[32px] font-semibold leading-tight text-[#1D3B2F]">
+            Based on your case, we matched you with {activeMatch.clinicName}
           </h1>
         </div>
 
-        <Card surface="warm-white" bestFitBadge className="p-6 md:p-8 space-y-6">
-          {/* Clinic Identity Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1D3B2F]/12 pb-5">
+        <Card surface="warm-white" className="p-6 md:p-8 divide-y divide-[#1D3B2F]/10">
+          {/* 1. Clinic Identity */}
+          <div className="pb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <ClinicLogo
                 logoUrl={activeMatch.logoUrl}
@@ -645,7 +652,7 @@ function CaseFirstMatchingFlow() {
                 size="md"
               />
               <div>
-                <h2 className="text-[22px] font-semibold text-[#1D3B2F]">
+                <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
                   {activeMatch.clinicName}
                 </h2>
                 <p className="inline-flex items-center gap-1.5 text-[14px] text-[#3F594E]">
@@ -654,24 +661,21 @@ function CaseFirstMatchingFlow() {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="verified">Verified Partner</Badge>
-              {activeMatch.indicativeRange?.remoteAftercareIncluded && (
-                <Badge tone="aftercare">Remote Aftercare</Badge>
-              )}
-            </div>
+            {activeMatch.indicativeRange?.remoteAftercareIncluded && (
+              <Badge tone="aftercare">Remote Aftercare</Badge>
+            )}
           </div>
 
-          {/* Why this clinic was matched to your case */}
-          <div className="space-y-3">
-            <h3 className="text-[16px] font-semibold text-[#1D3B2F]">
+          {/* 2. Why this clinic fits your case */}
+          <div className="py-5 space-y-3">
+            <h3 className="text-[15.5px] font-semibold text-[#1D3B2F]">
               Why {activeMatch.clinicName} fits your case
             </h3>
             <ul className="space-y-2">
               {activeMatch.fitReasons.map((reason, idx) => (
                 <li
                   key={`${reason.code}-${idx}`}
-                  className="flex items-start gap-2.5 text-[15px] text-[#3F594E]"
+                  className="flex items-start gap-2.5 text-[14.5px] text-[#3F594E]"
                 >
                   <Check
                     className="h-4 w-4 shrink-0 mt-1 text-[#1D3B2F]"
@@ -681,132 +685,110 @@ function CaseFirstMatchingFlow() {
                 </li>
               ))}
             </ul>
-            {activeMatch.indicativeRange && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
-                <div className="rounded-xl bg-[#F3ECE1]/70 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-[#3F594E] font-semibold">
-                    Typical stay
-                  </p>
-                  <p className="text-[15px] font-semibold text-[#1D3B2F] mt-0.5">
-                    {activeMatch.indicativeRange.stayDaysMin}–
-                    {activeMatch.indicativeRange.stayDaysMax} days
-                  </p>
-                </div>
-                <div className="rounded-xl bg-[#F3ECE1]/70 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-[#3F594E] font-semibold">
-                    Clinic visits
-                  </p>
-                  <p className="text-[15px] font-semibold text-[#1D3B2F] mt-0.5">
-                    {activeMatch.indicativeRange.visitsCount} visit
-                    {activeMatch.indicativeRange.visitsCount > 1 ? "s" : ""}
-                  </p>
-                </div>
-                {activeMatch.languagesSpoken &&
-                  activeMatch.languagesSpoken.length > 0 && (
-                    <div className="rounded-xl bg-[#F3ECE1]/70 p-3 col-span-2 sm:col-span-1">
-                      <p className="text-[11px] uppercase tracking-wider text-[#3F594E] font-semibold">
-                        Languages
-                      </p>
-                      <p className="text-[15px] font-semibold text-[#1D3B2F] mt-0.5">
-                        {activeMatch.languagesSpoken
-                          .map((l) => l.toUpperCase())
-                          .join(", ")}
-                      </p>
-                    </div>
-                  )}
-              </div>
-            )}
           </div>
 
-          {/* Short Clinic Introduction Card / Video Placeholder (ready for approved clinic footage) */}
-          <div className="rounded-2xl overflow-hidden border border-[#1D3B2F]/14 bg-[#1D3B2F] text-[#F3ECE1]">
-            <div className="relative p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1.5 max-w-md">
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#E89A73]">
-                  Clinic Introduction
-                </p>
-                <h4 className="text-[18px] font-semibold text-[#F3ECE1]">
-                  Meet the clinical team at {activeMatch.clinicName}
-                </h4>
-                <p className="text-[13.5px] text-[#F3ECE1]/80 leading-relaxed">
-                  {activeMatch.aftercarePolicy ||
-                    "Audited hygiene standards, multilingual patient coordinators, and structured post-treatment remote follow-up."}
-                </p>
-              </div>
-              <div className="flex items-center gap-3 rounded-2xl border border-[#F3ECE1]/20 bg-[#0D1A14]/45 px-4 py-3 shrink-0">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#C4693F] text-[#FFFDF8]">
-                  <Play className="h-4 w-4 ml-0.5" aria-hidden="true" />
-                </div>
-                <div className="text-left">
-                  <p className="text-[13px] font-semibold text-[#F3ECE1]">
-                    Clinic walkthrough
-                  </p>
-                  <p className="text-[11.5px] text-[#F3ECE1]/70">
-                    Verified footage preview
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Blurred pricing reminder (unlocked ONLY after match approval & consultation) */}
-          <BlurredPriceReveal
-            variant="compact"
-            matchState="DISCOVERED"
-            caption="Personalized treatment plan & pricing unlock after you approve this match and complete your consultation"
-          />
-
-          {/* Explicit Anonymity Reassurance Notice */}
-          <div className="flex items-start gap-2.5 rounded-2xl border border-[#1D3B2F]/14 bg-[#F3ECE1]/80 px-4 py-3.5 text-[13.5px] leading-relaxed text-[#1D3B2F]">
-            <ShieldCheck
-              className="h-4 w-4 shrink-0 mt-0.5 text-[#1D3B2F]"
-              aria-hidden="true"
-            />
-            <p>
-              We do not share your name, email, or personal details with any
-              clinic until you approve the match and choose that clinic. Until
-              then, clinics only see your case number.
+          {/* 3. Real Clinic Profile Snapshot (No fake Play button) */}
+          <div className="py-5 space-y-3">
+            <h3 className="text-[15.5px] font-semibold text-[#1D3B2F]">
+              Clinic profile snapshot
+            </h3>
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-[14px]">
+              {activeMatch.indicativeRange && (
+                <>
+                  <div>
+                    <dt className="text-[12px] text-[#3F594E]">Typical stay</dt>
+                    <dd className="font-semibold text-[#1D3B2F] mt-0.5">
+                      {activeMatch.indicativeRange.stayDaysMin}–
+                      {activeMatch.indicativeRange.stayDaysMax} days
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[12px] text-[#3F594E]">Clinic visits</dt>
+                    <dd className="font-semibold text-[#1D3B2F] mt-0.5">
+                      {activeMatch.indicativeRange.visitsCount} visit
+                      {activeMatch.indicativeRange.visitsCount > 1 ? "s" : ""}
+                    </dd>
+                  </div>
+                </>
+              )}
+              {activeMatch.languagesSpoken &&
+                activeMatch.languagesSpoken.length > 0 && (
+                  <div>
+                    <dt className="text-[12px] text-[#3F594E]">Languages</dt>
+                    <dd className="font-semibold text-[#1D3B2F] mt-0.5">
+                      {activeMatch.languagesSpoken
+                        .map((l) => l.toUpperCase())
+                        .join(", ")}
+                    </dd>
+                  </div>
+                )}
+            </dl>
+            <p className="text-[14px] leading-relaxed text-[#3F594E]">
+              {activeMatch.aftercarePolicy ||
+                "Audited hygiene protocols, multilingual coordinators, and structured post-treatment remote follow-up."}
             </p>
           </div>
 
-          {/* Primary Approve Match CTA + Secondary Options */}
-          <div className="flex flex-col sm:flex-row gap-3 pt-1">
-            <Button
-              size="lg"
-              fullWidth
-              loading={approving}
-              onClick={() => void handleApproveMatch(activeMatch)}
-            >
-              Approve match &amp; continue
-            </Button>
-            {matchedClinics.length > 1 && (
-              <Button
-                variant="secondary"
-                size="lg"
-                disabled={approving}
-                onClick={() =>
-                  setRevealIdx((i) => (i + 1) % matchedClinics.length)
-                }
-              >
-                See next match ({revealIdx + 1}/{matchedClinics.length})
-              </Button>
-            )}
+          {/* 4. Pricing Notice (Blurred until consultation) */}
+          <div className="py-5">
+            <BlurredPriceReveal
+              variant="compact"
+              matchState="DISCOVERED"
+              caption="Treatment plan and pricing are shared after you approve this match and complete your consultation"
+            />
           </div>
 
-          {guideRecommended && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl bg-[#DDE6DB]/65 p-4 text-[14px] text-[#1D3B2F]">
+          {/* 5. Privacy & Approval Actions */}
+          <div className="pt-5 space-y-4">
+            <p className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-[#3F594E]">
+              <ShieldCheck
+                className="h-4 w-4 shrink-0 mt-0.5 text-[#1D3B2F]"
+                aria-hidden="true"
+              />
               <span>
-                Want a second opinion before approving? Speak free with a
-                dedicated dental consultant.
+                We do not share your name, email, or personal details with any
+                clinic until you approve the match and choose that clinic. Until
+                then, clinics only see your case number.
               </span>
-              <Link
-                href="/consultant-chat"
-                className="font-semibold text-[#A4522C] underline underline-offset-4 shrink-0"
+            </p>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                size="lg"
+                fullWidth
+                loading={approving}
+                onClick={() => void handleApproveMatch(activeMatch)}
               >
-                Open Consultant Chat
-              </Link>
+                Approve match &amp; continue
+              </Button>
+              {matchedClinics.length > 1 && (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  className="shrink-0 whitespace-nowrap"
+                  disabled={approving}
+                  onClick={() =>
+                    setRevealIdx((i) => (i + 1) % matchedClinics.length)
+                  }
+                >
+                  Next match ({revealIdx + 1}/{matchedClinics.length})
+                </Button>
+              )}
             </div>
-          )}
+
+            {guideRecommended && (
+              <p className="text-[13.5px] text-[#3F594E]">
+                Want a second opinion first?{" "}
+                <Link
+                  href="/consultant-chat"
+                  className="font-semibold text-[#A4522C] underline underline-offset-4"
+                >
+                  Speak free with a dental consultant
+                </Link>
+                .
+              </p>
+            )}
+          </div>
         </Card>
       </div>
     );
@@ -846,33 +828,11 @@ function CaseFirstMatchingFlow() {
             </button>
           )}
         </div>
-        <h1 className="text-[28px] md:text-[36px] font-semibold leading-[1.15] text-[#1D3B2F]">
-          {step === 1 && (
-            <>
-              Tell us what matters to{" "}
-              <span className="font-editorial-italic text-[#C4693F]">you</span>
-              <span className="text-[#C4693F]">.</span>
-            </>
-          )}
-          {step === 2 && (
-            <>
-              What matters most for{" "}
-              <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-              care<span className="text-[#C4693F]">.</span>
-            </>
-          )}
-          {step === 3 && (
-            <>
-              Budget &amp; timing that suit{" "}
-              <span className="font-editorial-italic text-[#C4693F]">you</span>
-              <span className="text-[#C4693F]">.</span>
-            </>
-          )}
-          {step === 4 && (
-            <>
-              Share your case
-            </>
-          )}
+        <h1 className="text-[26px] md:text-[32px] font-semibold leading-[1.15] text-[#1D3B2F]">
+          {step === 1 && "Tell us what you're looking for"}
+          {step === 2 && "What matters most for your care"}
+          {step === 3 && "Budget and travel timing"}
+          {step === 4 && "Share your case"}
         </h1>
         {step === 2 && (
           <p className="text-[14.5px] text-[#3F594E]">

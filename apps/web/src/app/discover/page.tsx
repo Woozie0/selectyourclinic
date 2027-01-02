@@ -366,19 +366,19 @@ const HOW_IT_WORKS_STEPS = [
     number: "01",
     title: "Share your case anonymously",
     description:
-      "Select your treatment goal, capture up to 6 guided dental photos, and add a short text or voice note. Your name and contact details stay hidden behind a case number.",
+      "Select your treatment goal, capture up to 6 guided dental photos, and add a short text or voice note. Clinics only see your case number.",
   },
   {
     number: "02",
-    title: "Get a tailored clinic match",
+    title: "Review your clinic match",
     description:
-      "We evaluate your case against audited partner clinics based on clinical specialty, language support, travel stay length, and remote aftercare — never pay-to-win rankings.",
+      "We match your case against audited partner clinics by specialty, language support, travel stay length, and remote aftercare.",
   },
   {
     number: "03",
     title: "Approve & receive your plan",
     description:
-      "Review why a clinic fits your case. Only after you approve the match and complete your consultation do your personalized treatment plan and pricing unlock.",
+      "Review why a clinic fits your case. Only after you approve the match and complete your consultation are your treatment plan and price shared.",
   },
 ] as const;
 
@@ -391,15 +391,15 @@ const TRUST_HIGHLIGHTS = [
   },
   {
     icon: FolderLock,
-    title: "KVKK / GDPR encrypted Vault",
+    title: "KVKK & GDPR encrypted Vault",
     description:
-      "Your dental photos, X-rays, and notes are encrypted with your personal key (AES-256-GCM) with EXIF/GPS metadata stripped automatically.",
+      "Your dental photos, X-rays, and notes are encrypted with your personal key, with EXIF and GPS metadata stripped automatically.",
   },
   {
     icon: CheckCircle2,
     title: "Audited partner clinics",
     description:
-      "Every partner clinic is verified for international accreditations, transparent clinical protocols, and structured remote post-op aftercare.",
+      "Every partner clinic is verified for international accreditations, transparent clinical protocols, and structured post-op aftercare.",
   },
 ] as const;
 
@@ -426,7 +426,7 @@ const FEATURED_CATEGORIES = [
     intent: "NOT_SURE_YET",
     title: "Not sure what you need?",
     subtitle: "Start with a diagnostic assessment & free consultant review",
-    stay: "Tailored to your case",
+    stay: "Matched to your case",
   },
 ] as const;
 
@@ -705,13 +705,11 @@ function DiscoverWorkspace() {
       {/* Top Bar: Explore Overview vs Interactive Clinic Deck */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-[28px] md:text-[36px] font-semibold leading-tight text-[#1D3B2F]">
-            Explore{" "}
-            <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-            verified clinics<span className="text-[#C4693F]">.</span>
+          <h1 className="text-[28px] md:text-[34px] font-semibold leading-tight text-[#1D3B2F]">
+            Explore verified clinics
           </h1>
           <p className="text-[15px] text-[#3F594E]">
-            Understand the process, browse vetted partner clinics, and start
+            Understand the process, review audited partner clinics, and start
             your anonymous case intake when ready.
           </p>
         </div>
@@ -769,19 +767,13 @@ function DiscoverWorkspace() {
       </div>
 
       {viewMode === "overview" ? (
-        <div className="space-y-10">
-          {/* 1. Structured 3-Step Journey */}
-          <section className="space-y-4">
+        <div className="space-y-12">
+          {/* 1. Borderless Hairline-Divided 3-Step Process */}
+          <section className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-              <div>
-                <p className="text-[12px] font-semibold uppercase tracking-widest text-[#A4522C]">
-                  How SelectYourClinic Works
-                </p>
-                <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
-                  Case first, tailored match second
-                  <span className="text-[#C4693F]">.</span>
-                </h2>
-              </div>
+              <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
+                How SelectYourClinic works
+              </h2>
               <Link
                 href="/onboarding"
                 className="text-[14px] font-semibold text-[#A4522C] hover:underline"
@@ -790,42 +782,36 @@ function DiscoverWorkspace() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-7 md:gap-9">
               {HOW_IT_WORKS_STEPS.map((s) => (
-                <Card
+                <div
                   key={s.number}
-                  surface="warm-white"
-                  className="p-6 space-y-3 border border-[#1D3B2F]/12"
+                  className="border-t border-[#1D3B2F]/18 pt-4 space-y-2"
                 >
-                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#1D3B2F] text-[12px] font-bold text-[#F3ECE1]">
+                  <span className="block text-[12px] font-mono font-semibold text-[#A4522C]">
                     {s.number}
                   </span>
-                  <h3 className="text-[18px] font-semibold text-[#1D3B2F]">
+                  <h3 className="text-[17px] font-semibold text-[#1D3B2F]">
                     {s.title}
                   </h3>
                   <p className="text-[14.5px] leading-relaxed text-[#3F594E]">
                     {s.description}
                   </p>
-                </Card>
+                </div>
               ))}
             </div>
           </section>
 
-          {/* 2. Trust & Privacy Highlights */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* 2. Borderless Hairline-Divided Trust & Privacy Highlights */}
+          <section className="border-y border-[#1D3B2F]/12 py-7 grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-9">
             {TRUST_HIGHLIGHTS.map((item) => {
               const Icon = item.icon;
               return (
-                <div
-                  key={item.title}
-                  className="rounded-2xl border border-[#1D3B2F]/12 bg-[#DDE6DB]/45 p-5 space-y-2.5"
-                >
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1D3B2F] text-[#F3ECE1]">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                <div key={item.title} className="space-y-2">
+                  <div className="inline-flex items-center gap-2 text-[#1D3B2F]">
+                    <Icon className="h-4 w-4 text-[#A4522C]" aria-hidden="true" />
+                    <h3 className="text-[15.5px] font-semibold">{item.title}</h3>
                   </div>
-                  <h3 className="text-[16px] font-semibold text-[#1D3B2F]">
-                    {item.title}
-                  </h3>
                   <p className="text-[13.5px] leading-relaxed text-[#3F594E]">
                     {item.description}
                   </p>
@@ -836,22 +822,16 @@ function DiscoverWorkspace() {
 
           {/* 3. Featured Treatment Categories (4 simple consultation options) */}
           <section className="space-y-4">
-            <div>
-              <p className="text-[12px] font-semibold uppercase tracking-widest text-[#A4522C]">
-                Featured Treatments
-              </p>
-              <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
-                Choose what you&apos;re looking for
-                <span className="text-[#C4693F]">.</span>
-              </h2>
-            </div>
+            <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
+              Choose what you&apos;re looking for
+            </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {FEATURED_CATEGORIES.map((cat) => (
                 <Link
                   key={cat.intent}
                   href={`/onboarding?intent=${cat.intent}`}
-                  className="group rounded-2xl border border-[#1D3B2F]/14 bg-[#FFFDF8] p-5 flex flex-col justify-between gap-4 hover:border-[#1D3B2F] hover:shadow-sm transition"
+                  className="group rounded-2xl border border-[#1D3B2F]/14 bg-[#FFFDF8] p-5 flex flex-col justify-between gap-4 hover:border-[#1D3B2F] transition-colors"
                 >
                   <div className="space-y-1.5">
                     <h3 className="text-[17px] font-semibold text-[#1D3B2F] group-hover:text-[#A4522C] transition-colors">
@@ -861,7 +841,7 @@ function DiscoverWorkspace() {
                       {cat.subtitle}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#1D3B2F] pt-2 border-t border-[#1D3B2F]/10">
+                  <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#1D3B2F] pt-3 border-t border-[#1D3B2F]/10">
                     <span className="text-[#3F594E] font-medium">{cat.stay}</span>
                     <span className="inline-flex items-center gap-1 text-[#A4522C]">
                       Start
@@ -877,15 +857,9 @@ function DiscoverWorkspace() {
           {items.length > 0 && (
             <section className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                <div>
-                  <p className="text-[12px] font-semibold uppercase tracking-widest text-[#A4522C]">
-                    Verified Partner Clinics ({items.length})
-                  </p>
-                  <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
-                    Audited clinics ready for your case
-                    <span className="text-[#C4693F]">.</span>
-                  </h2>
-                </div>
+                <h2 className="text-[22px] md:text-[26px] font-semibold text-[#1D3B2F]">
+                  Audited partner clinics ({items.length})
+                </h2>
                 <button
                   type="button"
                   onClick={() => setViewMode("deck")}
@@ -903,33 +877,34 @@ function DiscoverWorkspace() {
                     className="p-5 flex flex-col justify-between gap-4 border border-[#1D3B2F]/12"
                   >
                     <div className="space-y-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-start gap-3">
                         <ClinicLogo
                           logoUrl={clinic.logoUrl}
                           logoSurfaceTone={clinic.logoSurfaceTone}
                           clinicName={clinic.clinicName}
                           size="sm"
                         />
-                        <div className="min-w-0">
-                          <h3 className="text-[16px] font-semibold text-[#1D3B2F] truncate">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-[15.5px] font-semibold leading-snug text-[#1D3B2F] line-clamp-2">
                             {clinic.clinicName}
                           </h3>
-                          <p className="inline-flex items-center gap-1 text-[12.5px] text-[#3F594E]">
+                          <p className="inline-flex items-center gap-1 text-[12.5px] text-[#3F594E] mt-0.5">
                             <MapPin
-                              className="h-3.5 w-3.5 text-[#C4693F]"
+                              className="h-3.5 w-3.5 text-[#C4693F] shrink-0"
                               aria-hidden="true"
                             />
-                            {clinic.district}, {clinic.city}
+                            <span>
+                              {clinic.district}, {clinic.city}
+                            </span>
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        <Badge tone="verified">Verified</Badge>
-                        {clinic.indicativeRange?.remoteAftercareIncluded && (
+                      {clinic.indicativeRange?.remoteAftercareIncluded && (
+                        <div>
                           <Badge tone="aftercare">Remote Aftercare</Badge>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
                       {clinic.indicativeRange && (
                         <p className="text-[13px] text-[#3F594E]">
@@ -943,11 +918,11 @@ function DiscoverWorkspace() {
 
                     <div className="pt-3 border-t border-[#1D3B2F]/10 flex items-center justify-between gap-2 text-[12.5px]">
                       <span className="text-[#3F594E]">
-                        Pricing after consultation
+                        Pricing shared after consultation
                       </span>
                       <Link
                         href="/onboarding"
-                        className="font-semibold text-[#A4522C] hover:underline"
+                        className="font-semibold text-[#A4522C] hover:underline shrink-0"
                       >
                         Check fit →
                       </Link>
