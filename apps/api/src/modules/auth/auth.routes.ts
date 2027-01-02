@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import type { UserRole } from "@syc/shared-types";
@@ -620,7 +620,10 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               .from(users)
               .where(
                 parsedIdentifier.kind === "email"
-                  ? eq(users.emailBlindIdx, targetBlindIdx)
+                  ? or(
+                      eq(users.emailBlindIdx, targetBlindIdx),
+                      eq(users.emailNormalized, parsedIdentifier.normalized),
+                    )
                   : eq(users.phoneBlindIdx, targetBlindIdx),
               )
               .limit(1);
@@ -1465,8 +1468,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
         await withDbContext(
           {
-            userId: "00000000-0000-0000-0000-000000000000",
-            role: "PLATFORM_ADMIN",
+            userId: actor.userId,
+            role: actor.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "PLATFORM_ADMIN",
           },
           async (tx) => {
             if (usedBackupHash) {
@@ -1747,7 +1750,12 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               const [found] = await tx
                 .select()
                 .from(users)
-                .where(eq(users.emailBlindIdx, emailBlindIdx))
+                .where(
+                  or(
+                    eq(users.emailBlindIdx, emailBlindIdx),
+                    eq(users.emailNormalized, emailNormalized),
+                  ),
+                )
                 .limit(1);
               if (found) {
                 if (

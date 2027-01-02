@@ -42,6 +42,7 @@ export async function ensureSuperAdminBootstrapped(
           id: users.id,
           role: users.role,
           emailNormalized: users.emailNormalized,
+          emailBlindIdx: users.emailBlindIdx,
         })
         .from(users)
         .where(eq(users.emailBlindIdx, blindIdx))
@@ -55,6 +56,7 @@ export async function ensureSuperAdminBootstrapped(
               id: users.id,
               role: users.role,
               emailNormalized: users.emailNormalized,
+              emailBlindIdx: users.emailBlindIdx,
             })
             .from(users)
             .where(eq(users.emailNormalized, email))
@@ -70,7 +72,7 @@ export async function ensureSuperAdminBootstrapped(
         .set({
           role: "SUPER_ADMIN",
           emailNormalized: email,
-          emailBlindIdx: blindIdx,
+          ...(target.emailBlindIdx ? {} : { emailBlindIdx: blindIdx }),
           isActive: true,
           updatedAt: new Date(),
         })
