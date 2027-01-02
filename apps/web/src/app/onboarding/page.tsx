@@ -9,6 +9,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   Globe,
@@ -869,12 +870,21 @@ function CaseFirstMatchingFlow() {
           )}
           {step === 4 && (
             <>
-              Share{" "}
-              <span className="font-editorial-italic text-[#C4693F]">your</span>{" "}
-              case anonymously<span className="text-[#C4693F]">.</span>
+              Share your case
             </>
           )}
         </h1>
+        {step === 2 && (
+          <p className="text-[14.5px] text-[#3F594E]">
+            Choose any that apply.
+          </p>
+        )}
+        {step === 4 && (
+          <p className="text-[14.5px] text-[#3F594E]">
+            Clinics only see your case number. Your account details stay private
+            in your encrypted vault.
+          </p>
+        )}
       </div>
 
       {/* Step 1: 4 Simple Consultation Options (Preserved intact) */}
@@ -907,16 +917,11 @@ function CaseFirstMatchingFlow() {
                   )}
                 </span>
                 <div className="flex-1">
-                  <p className="text-[18px] font-semibold text-[#1D3B2F]">
+                  <p className="text-[17px] font-semibold text-[#1D3B2F]">
                     {opt.title}
                   </p>
-                  <p className="text-[15px] text-[#3F594E]">{opt.subtitle}</p>
+                  <p className="text-[14.5px] text-[#3F594E]">{opt.subtitle}</p>
                 </div>
-                {selected && (
-                  <span className="text-[14px] font-semibold text-[#A4522C] shrink-0">
-                    Selected
-                  </span>
-                )}
               </button>
             );
           })}
@@ -944,22 +949,17 @@ function CaseFirstMatchingFlow() {
               >
                 <span
                   className={[
-                    "h-6 w-6 rounded-full border-2 flex items-center justify-center shrink-0",
-                    checked ? "border-[#1D3B2F]" : "border-[#1D3B2F]/45",
+                    "h-5 w-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors",
+                    checked
+                      ? "border-[#1D3B2F] bg-[#1D3B2F] text-[#F3ECE1]"
+                      : "border-[#1D3B2F]/40 bg-transparent",
                   ].join(" ")}
                 >
-                  {checked && (
-                    <span className="h-3 w-3 rounded-full bg-[#C4693F]" />
-                  )}
+                  {checked && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                 </span>
-                <span className="flex-1 text-[17px] font-semibold text-[#1D3B2F]">
+                <span className="flex-1 text-[16.5px] font-semibold text-[#1D3B2F]">
                   {opt.label}
                 </span>
-                {checked && (
-                  <span className="text-[14px] font-semibold text-[#A4522C]">
-                    Selected
-                  </span>
-                )}
               </button>
             );
           })}
@@ -973,22 +973,34 @@ function CaseFirstMatchingFlow() {
             <p className="text-[16px] font-semibold text-[#1D3B2F]">
               Indicative budget range
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Indicative budget range">
               {BUDGET_OPTIONS.map((b) => {
                 const selected = budgetEurMax === b.value;
                 return (
                   <button
                     key={b.label}
                     type="button"
+                    role="radio"
+                    aria-checked={selected}
                     onClick={() => setBudgetEurMax(b.value)}
                     className={[
-                      "rounded-2xl p-4 text-left bg-[#FFFDF8] transition-colors cursor-pointer",
+                      "rounded-2xl p-4 text-left bg-[#FFFDF8] flex items-center gap-3.5 transition-colors cursor-pointer",
                       selected
                         ? "border-2 border-[#1D3B2F]"
                         : "border border-[#1D3B2F]/16 hover:border-[#1D3B2F]/45",
                     ].join(" ")}
                   >
-                    <span className="block text-[16px] font-semibold text-[#1D3B2F]">
+                    <span
+                      className={[
+                        "h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0",
+                        selected ? "border-[#1D3B2F]" : "border-[#1D3B2F]/40",
+                      ].join(" ")}
+                    >
+                      {selected && (
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#C4693F]" />
+                      )}
+                    </span>
+                    <span className="block text-[15.5px] font-semibold text-[#1D3B2F]">
                       {b.label}
                     </span>
                   </button>
@@ -1001,27 +1013,36 @@ function CaseFirstMatchingFlow() {
             <p className="text-[16px] font-semibold text-[#1D3B2F]">
               Preferred travel window
             </p>
-            <div className="space-y-2.5">
+            <div className="space-y-2.5" role="radiogroup" aria-label="Preferred travel window">
               {TIMELINE_OPTIONS.map((t) => {
                 const selected = timeline === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
+                    role="radio"
+                    aria-checked={selected}
                     onClick={() => setTimeline(t.id)}
                     className={[
-                      "w-full rounded-2xl p-4 text-left bg-[#FFFDF8] flex items-center justify-between cursor-pointer",
+                      "w-full rounded-2xl p-4 text-left bg-[#FFFDF8] flex items-center gap-3.5 transition-colors cursor-pointer",
                       selected
                         ? "border-2 border-[#1D3B2F]"
                         : "border border-[#1D3B2F]/16 hover:border-[#1D3B2F]/45",
                     ].join(" ")}
                   >
-                    <span className="text-[16px] font-semibold text-[#1D3B2F]">
+                    <span
+                      className={[
+                        "h-5 w-5 rounded-full border-2 flex items-center justify-center shrink-0",
+                        selected ? "border-[#1D3B2F]" : "border-[#1D3B2F]/40",
+                      ].join(" ")}
+                    >
+                      {selected && (
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#C4693F]" />
+                      )}
+                    </span>
+                    <span className="text-[15.5px] font-semibold text-[#1D3B2F]">
                       {t.label}
                     </span>
-                    {selected && (
-                      <span className="h-3 w-3 rounded-full bg-[#C4693F]" />
-                    )}
                   </button>
                 );
               })}
@@ -1055,30 +1076,27 @@ function CaseFirstMatchingFlow() {
               </Button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
               {DENTAL_CAPTURE_STEPS.map((s) => {
                 const done = uploadedPhotos.some((p) => p.angle === s.angle);
                 return (
-                  <div
-                    key={s.angle}
-                    className={[
-                      "flex items-center gap-2 rounded-xl border px-3 py-2 text-[13px]",
-                      done
-                        ? "border-[#1D3B2F]/35 bg-[#DDE6DB]/55 text-[#1D3B2F] font-semibold"
-                        : "border-[#1D3B2F]/12 bg-[#F3ECE1]/45 text-[#3F594E]",
-                    ].join(" ")}
-                  >
-                    <span
+                  <div key={s.angle} className="space-y-1.5">
+                    <div
                       className={[
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                        "h-1.5 w-full rounded-full transition-colors",
+                        done ? "bg-[#1D3B2F]" : "bg-[#1D3B2F]/14",
+                      ].join(" ")}
+                    />
+                    <p
+                      className={[
+                        "text-[11.5px] leading-tight truncate",
                         done
-                          ? "bg-[#1D3B2F] text-[#F3ECE1]"
-                          : "bg-[#1D3B2F]/12 text-[#1D3B2F]",
+                          ? "font-semibold text-[#1D3B2F]"
+                          : "text-[#3F594E]",
                       ].join(" ")}
                     >
-                      {done ? <Check className="h-3 w-3" /> : s.stepNumber}
-                    </span>
-                    <span className="truncate">{s.shortLabel}</span>
+                      {s.shortLabel}
+                    </p>
                   </div>
                 );
               })}
@@ -1206,21 +1224,27 @@ function CaseFirstMatchingFlow() {
                 <Globe className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
                 Preferred care language
               </label>
-              <select
-                id="onb-locale"
-                value={preferredLocale}
-                onChange={(e) =>
-                  setPreferredLocale(
-                    e.target.value as "en" | "fr" | "de" | "tr",
-                  )
-                }
-                className="min-h-[42px] rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] px-3 text-[14px] text-[#1D3B2F]"
-              >
-                <option value="en">English</option>
-                <option value="fr">French</option>
-                <option value="de">German</option>
-                <option value="tr">Turkish</option>
-              </select>
+              <div className="relative inline-flex items-center">
+                <select
+                  id="onb-locale"
+                  value={preferredLocale}
+                  onChange={(e) =>
+                    setPreferredLocale(
+                      e.target.value as "en" | "fr" | "de" | "tr",
+                    )
+                  }
+                  className="appearance-none h-11 rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] pl-3.5 pr-9 text-[14px] font-medium text-[#1D3B2F] focus:outline-none focus:border-[#1D3B2F] cursor-pointer"
+                >
+                  <option value="en">English</option>
+                  <option value="fr">French</option>
+                  <option value="de">German</option>
+                  <option value="tr">Turkish</option>
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-3 h-4 w-4 text-[#3F594E]"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
           </Card>
 
@@ -1318,9 +1342,10 @@ function CaseFirstMatchingFlow() {
               type="button"
               variant="secondary"
               size="lg"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => setStep(3)}
             >
-              <ArrowLeft className="h-4 w-4 inline mr-1" />
+              <ArrowLeft className="h-4 w-4 inline mr-1.5" aria-hidden="true" />
               Back
             </Button>
             <Button type="submit" fullWidth size="lg" loading={submitting}>
@@ -1337,6 +1362,7 @@ function CaseFirstMatchingFlow() {
             <Button
               variant="secondary"
               size="lg"
+              className="shrink-0 whitespace-nowrap"
               onClick={() => setStep((s) => s - 1)}
             >
               Back

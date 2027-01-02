@@ -36,16 +36,12 @@ function LoginForm() {
   return (
     <div className="mx-auto max-w-md px-4 py-8 md:py-16">
       <Card surface="warm-white" className="p-6 md:p-8 space-y-6">
-        <div className="space-y-1.5">
-          <h1 className="text-[28px] md:text-[32px] font-semibold leading-tight text-[#1D3B2F]">
-            Welcome back<span className="text-[#C4693F]">.</span>
+        <div className="space-y-1">
+          <h1 className="text-[26px] md:text-[30px] font-semibold leading-tight text-[#1D3B2F]">
+            Welcome back
           </h1>
-          <p className="text-[16px] text-[#3F594E]">
-            Access{" "}
-            <span className="font-editorial-italic text-[#A4522C] text-[1.08em]">
-              your
-            </span>{" "}
-            clinic matches, unlocked pricing, encrypted messages, and medical
+          <p className="text-[15px] text-[#3F594E]">
+            Access your clinic matches, consultation messages, and medical
             vault.
           </p>
         </div>

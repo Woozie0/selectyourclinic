@@ -327,7 +327,7 @@ function ConsultantChatWorkspace() {
         )}
       </div>
 
-      <div className="rounded-2xl border border-[#1D3B2F]/12 bg-[#FFFDF8] p-4 space-y-2.5 text-[13px] text-[#3F594E]">
+      <div className="rounded-2xl border border-[#1D3B2F]/12 bg-[#FFFDF8] p-4 space-y-2 text-[13px] text-[#3F594E]">
         <p className="font-semibold text-[#1D3B2F]">Direct consultation line</p>
         <p className="font-mono text-[14px] font-semibold text-[#1D3B2F]">
           {formattedConsultantPhone}
@@ -339,17 +339,6 @@ function ConsultantChatWorkspace() {
           </span>
           .
         </p>
-        <div className="flex items-start gap-2 rounded-xl bg-[#F3ECE1]/80 border border-[#1D3B2F]/12 p-3 text-[12.5px] leading-relaxed text-[#1D3B2F]">
-          <ShieldCheck
-            className="h-4 w-4 shrink-0 mt-0.5 text-[#1D3B2F]"
-            aria-hidden="true"
-          />
-          <p>
-            We do not share your name, email, or personal details with any
-            clinic until you approve the match and choose that clinic. Until
-            then, clinics only see your case number.
-          </p>
-        </div>
       </div>
     </div>
   );

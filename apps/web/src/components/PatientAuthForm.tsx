@@ -185,7 +185,7 @@ export function PatientAuthForm({
 
   return (
     <>
-    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3">
       <button
         type="button"
         onClick={handleGoogleContinue}
@@ -218,7 +218,7 @@ export function PatientAuthForm({
       <div className="relative flex items-center py-0.5">
         <div className="flex-grow border-t border-[#1D3B2F]/14" />
         <span className="mx-3 shrink-0 text-[12px] font-medium uppercase tracking-wider text-[#3F594E]">
-          or with phone
+          {mode === "register" ? "or with phone" : "or"}
         </span>
         <div className="flex-grow border-t border-[#1D3B2F]/14" />
       </div>
@@ -345,7 +345,7 @@ export function PatientAuthForm({
               setIdentifier(e.target.value);
               clearFieldError("identifier");
             }}
-            placeholder="+44 7700 900123 or you@example.com"
+            placeholder="Email or phone number"
             aria-invalid={Boolean(fieldErrors.identifier)}
             className={[
               "w-full min-h-[48px] rounded-xl border bg-[#FFFDF8] px-3.5 text-[16px] text-[#1D3B2F] placeholder:text-[#3F594E]/55 focus:outline-none focus:border-[#1D3B2F]",
@@ -370,15 +370,22 @@ export function PatientAuthForm({
           >
             Password
           </label>
-          {mode === "register" && (
+          {mode === "register" ? (
             <span
               className={[
                 "text-[12px] font-medium transition-colors",
                 password.length >= 6 ? "text-[#1D3B2F]" : "text-[#3F594E]",
               ].join(" ")}
             >
-              6 characters minimum
+              6+ characters
             </span>
+          ) : (
+            <a
+              href="mailto:info@selectyourclinic.com?subject=Sign-in%20help%20%E2%80%94%20SelectYourClinic"
+              className="text-[12px] font-medium text-[#3F594E] hover:text-[#1D3B2F] underline underline-offset-4"
+            >
+              Need help signing in?
+            </a>
           )}
         </div>
         <div className="relative">
@@ -395,7 +402,7 @@ export function PatientAuthForm({
               clearFieldError("password");
             }}
             placeholder={
-              mode === "register" ? "6 characters minimum" : "Your password"
+              mode === "register" ? "Choose a password" : "Your password"
             }
             aria-invalid={Boolean(fieldErrors.password)}
             className={[
@@ -428,9 +435,9 @@ export function PatientAuthForm({
       </div>
 
       {mode === "register" && (
-        <div className="space-y-3 pt-1">
+        <div className="space-y-2.5 pt-0.5">
           <div className="space-y-1">
-            <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-snug text-[#1D3B2F]">
+            <label className="flex items-start gap-2.5 cursor-pointer text-[13.5px] leading-snug text-[#1D3B2F]">
               <input
                 type="checkbox"
                 checked={is18OrOver}
@@ -438,19 +445,19 @@ export function PatientAuthForm({
                   setIs18OrOver(e.target.checked);
                   clearFieldError("is18OrOver");
                 }}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
               />
               <span>I&apos;m 18 or over.</span>
             </label>
             {fieldErrors.is18OrOver && (
-              <p className="pl-8 text-[12.5px] text-[#8C2D19]">
+              <p className="pl-6 text-[12px] text-[#8C2D19]">
                 {fieldErrors.is18OrOver}
               </p>
             )}
           </div>
 
           <div className="space-y-1">
-            <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-relaxed text-[#1D3B2F]">
+            <label className="flex items-start gap-2.5 cursor-pointer text-[13.5px] leading-snug text-[#1D3B2F]">
               <input
                 type="checkbox"
                 checked={privacyAccepted}
@@ -458,7 +465,7 @@ export function PatientAuthForm({
                   setPrivacyAccepted(e.target.checked);
                   clearFieldError("privacyAccepted");
                 }}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
               />
               <span>
                 I agree that Select Your Clinic can use my answers, and any
@@ -473,7 +480,7 @@ export function PatientAuthForm({
                     e.stopPropagation();
                     setPrivacyModalOpen(true);
                   }}
-                  className="inline-block rounded bg-[#F5DDD1] px-1.5 py-0.5 font-semibold text-[#8C3B1E] hover:bg-[#EECBB9] transition-colors cursor-pointer"
+                  className="inline underline underline-offset-4 text-[#1D3B2F] font-medium hover:text-[#A4522C] transition-colors cursor-pointer"
                 >
                   privacy policy
                 </button>
@@ -481,18 +488,18 @@ export function PatientAuthForm({
               </span>
             </label>
             {fieldErrors.privacyAccepted && (
-              <p className="pl-8 text-[12.5px] text-[#8C2D19]">
+              <p className="pl-6 text-[12px] text-[#8C2D19]">
                 {fieldErrors.privacyAccepted}
               </p>
             )}
           </div>
 
-          <label className="flex items-start gap-3 cursor-pointer text-[14px] leading-snug text-[#1D3B2F]">
+          <label className="flex items-start gap-2.5 cursor-pointer text-[13.5px] leading-snug text-[#3F594E]">
             <input
               type="checkbox"
               checked={updatesOptIn}
               onChange={(e) => setUpdatesOptIn(e.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 rounded-md border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border border-[#1D3B2F]/40 accent-[#1D3B2F] cursor-pointer"
             />
             <span>
               Optional: send me occasional updates from Select Your Clinic.

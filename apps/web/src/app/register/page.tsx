@@ -3,7 +3,6 @@
 import React, { Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PatientAuthForm } from "@/components/PatientAuthForm";
 import { Card, useToast } from "@/design-system";
@@ -15,19 +14,14 @@ function RegisterForm() {
   const { pushToast } = useToast();
 
   return (
-    <div className="mx-auto max-w-lg px-4 py-8 md:py-14">
-      <Card surface="warm-white" className="p-6 md:p-8 space-y-6">
-        <div className="space-y-1.5">
-          <h1 className="text-[28px] md:text-[32px] font-semibold leading-tight text-[#1D3B2F]">
-            Your free patient access<span className="text-[#C4693F]">.</span>
+    <div className="mx-auto max-w-lg px-4 py-5 md:py-8">
+      <Card surface="warm-white" className="p-5 md:p-7 space-y-4">
+        <div className="space-y-1">
+          <h1 className="text-[24px] md:text-[28px] font-semibold leading-tight text-[#1D3B2F]">
+            Create your free patient account
           </h1>
-          <p className="text-[16px] text-[#3F594E]">
-            Always 100% free for{" "}
-            <span className="font-editorial-italic text-[#A4522C] text-[1.08em]">
-              you
-            </span>
-            . Create your encrypted space in 15 seconds to match and unlock
-            pricing.
+          <p className="text-[14.5px] text-[#3F594E]">
+            Free for patients. Your encrypted space takes 15 seconds to set up.
           </p>
         </div>
 
@@ -41,15 +35,12 @@ function RegisterForm() {
           }}
         />
 
-        <div className="flex items-start gap-2.5 rounded-2xl bg-[#DDE6DB]/65 p-3.5 text-[14px] text-[#1D3B2F]">
-          <ShieldCheck className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>
-            Your identity is never shared with any clinic unless you explicitly
-            choose to match or share your medical files.
-          </span>
-        </div>
+        <p className="text-[12.5px] leading-relaxed text-[#3F594E] text-center">
+          Your personal details stay private behind your case number until you
+          approve a clinic match.
+        </p>
 
-        <p className="text-center text-[15px] text-[#3F594E]">
+        <p className="text-center text-[14px] text-[#3F594E] pt-1 border-t border-[#1D3B2F]/10">
           Already have an account?{" "}
           <Link
             href={

@@ -959,22 +959,19 @@ function DiscoverWorkspace() {
           )}
 
           {/* 5. Prominent Closing Start Matching CTA */}
-          <Card
-            surface="warm-white"
-            className="p-7 md:p-9 bg-[#1D3B2F] text-[#F3ECE1] flex flex-col md:flex-row md:items-center justify-between gap-6"
-          >
+          <section className="rounded-3xl bg-[#1D3B2F] text-[#F3ECE1] p-7 md:p-9 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-xl">
               <h2 className="text-[24px] md:text-[30px] font-semibold leading-tight text-[#F3ECE1]">
-                Ready for{" "}
+                Ready to find{" "}
                 <span className="font-editorial-italic text-[#E89A73]">
                   your
                 </span>{" "}
-                tailored clinic match?
+                matched clinic?
               </h2>
-              <p className="text-[15px] text-[#F3ECE1]/82 leading-relaxed">
+              <p className="text-[15px] text-[#F3ECE1]/85 leading-relaxed">
                 Share your dental goals, 6 guided photos, and a short text or
-                voice note. 100% free for patients — zero personal details
-                shared until you approve a match.
+                voice note. Free for patients, and your personal details stay
+                private until you approve a match.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-3 shrink-0">
@@ -994,13 +991,13 @@ function DiscoverWorkspace() {
                 <Button
                   variant="secondary"
                   size="lg"
-                  className="border-[#F3ECE1]/30 text-[#F3ECE1] bg-transparent hover:bg-[#F3ECE1]/10"
+                  className="!border-[#F3ECE1]/45 !text-[#F3ECE1] !bg-transparent hover:!bg-[#F3ECE1]/12"
                 >
                   Ask a Consultant
                 </Button>
               </Link>
             </div>
-          </Card>
+          </section>
         </div>
       ) : !currentClinic ? (
         <div className="mx-auto max-w-xl py-8">
