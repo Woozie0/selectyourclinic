@@ -40,9 +40,10 @@ export const DENTAL_CAPTURE_STEPS: DentalShotStep[] = [
     stepNumber: 3,
     title: "3. Upper Arch",
     shortLabel: "Upper Arch",
-    instruction: "Show the inner upper arch clearly.",
+    instruction:
+      "Show the inner upper arch clearly. Flip the phone to make it easier to take the photo.",
     framingHint: "Center your upper dental arch along the U-curve",
-    preferredFacing: "environment",
+    preferredFacing: "user",
     roi: [0.20, 0.22, 0.60, 0.52],
   },
   {

@@ -46,7 +46,73 @@ interface ChatCameraModalProps {
 }
 
 const VIBRATE_COOLDOWN_MS = 2500;
-const READY_HOLD_MS = 350;
+const READY_HOLD_MS = 140;
+const MAX_UPLOAD_DIMENSION = 1600;
+const UPLOAD_JPEG_QUALITY = 0.84;
+
+type NativeFaceDetector = {
+  detect: (
+    source: HTMLCanvasElement,
+  ) => Promise<Array<{ boundingBox: DOMRectReadOnly }>>;
+};
+
+function createNativeFaceDetector(): NativeFaceDetector | null {
+  if (typeof window === "undefined") return null;
+  const Ctor = (
+    window as unknown as {
+      FaceDetector?: new (opts?: {
+        fastMode?: boolean;
+        maxDetectedFaces?: number;
+      }) => NativeFaceDetector;
+    }
+  ).FaceDetector;
+  if (typeof Ctor !== "function") return null;
+  try {
+    return new Ctor({ fastMode: true, maxDetectedFaces: 1 });
+  } catch {
+    return null;
+  }
+}
+
+async function compressPhotoBlob(blob: Blob): Promise<Blob> {
+  if (typeof window === "undefined") return blob;
+  // Skip tiny JPEGs already under 350 KB
+  if (blob.type === "image/jpeg" && blob.size <= 350 * 1024) {
+    return blob;
+  }
+  try {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("decode_failed"));
+        el.src = objectUrl;
+      });
+      const longest = Math.max(img.naturalWidth, img.naturalHeight);
+      const scale =
+        longest > MAX_UPLOAD_DIMENSION ? MAX_UPLOAD_DIMENSION / longest : 1;
+      const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+      const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return blob;
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const compressed = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", UPLOAD_JPEG_QUALITY),
+      );
+      return compressed && compressed.size > 0 ? compressed : blob;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return blob;
+  }
+}
 
 export function ChatCameraModal({
   open,
@@ -58,7 +124,8 @@ export function ChatCameraModal({
 
   const [mode, setMode] = useState<CameraMode>("guided");
   const [stepIdx, setStepIdx] = useState(0);
-  const [facing, setFacing] = useState<"user" | "environment">("environment");
+  // Always open on front camera ("user") by default; user can flip if needed
+  const [facing, setFacing] = useState<"user" | "environment">("user");
   const [cameraState, setCameraState] = useState<
     "starting" | "live" | "denied" | "unsupported"
   >("starting");
@@ -73,6 +140,8 @@ export function ChatCameraModal({
   const [reviewShot, setReviewShot] = useState<QueuedPhoto | null>(null);
   const [queuedShots, setQueuedShots] = useState<QueuedPhoto[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [uploadErrors, setUploadErrors] = useState<string[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -82,6 +151,13 @@ export function ChatCameraModal({
   const readySinceRef = useRef<number | null>(null);
   const lastVibrateAtRef = useRef<number>(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const faceDetectorRef = useRef<NativeFaceDetector | null | undefined>(
+    undefined,
+  );
+  const nativeFaceOkRef = useRef<boolean | null>(null);
+  const faceDetectBusyRef = useRef(false);
+  const uploadingRef = useRef(false);
+  uploadingRef.current = uploading;
 
   const currentStep =
     mode === "guided" ? DENTAL_CAPTURE_STEPS[stepIdx]! : null;
@@ -231,16 +307,15 @@ export function ChatCameraModal({
     [stopStream],
   );
 
-  // Open / close lifecycle + guaranteed release on pagehide / visibilitychange
+  // Persistent camera stream lifecycle: acquire ONCE per session (or explicit flip),
+  // keep alive across all 6 steps and photo reviews, stop ONLY on exit / tab hide.
   useEffect(() => {
     if (!open) {
       stopStream();
       return;
     }
 
-    if (!reviewShot) {
-      void startStream(facing);
-    }
+    void startStream(facing);
 
     const onVisibility = () => {
       if (document.hidden) {
@@ -250,26 +325,46 @@ export function ChatCameraModal({
     const onPageHide = () => {
       stopStream();
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !uploading) {
-        stopStream();
-        onClose();
-      }
-    };
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("keydown", onKeyDown);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("keydown", onKeyDown);
       stopStream();
     };
-  }, [open, facing, reviewShot, startStream, stopStream, onClose, uploading]);
+  }, [open, facing, startStream, stopStream]);
 
-  // Lightweight 160x120 @ ~6 FPS on-device analyzer + debounced haptic vibration
+  // Separate Escape-key handler so uploading state never restarts the camera stream
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !uploadingRef.current) {
+        stopStream();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, stopStream, onClose]);
+
+  // Ensure live video resumes cleanly when returning from photo review (no getUserMedia re-prompt)
+  useEffect(() => {
+    if (!open || reviewShot) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (video && stream) {
+      if (video.srcObject !== stream) {
+        video.srcObject = stream;
+      }
+      if (video.paused) {
+        void video.play().catch(() => {});
+      }
+    }
+  }, [open, reviewShot]);
+
+  // Lightweight 160x120 @ ~8 FPS on-device analyzer + optional native FaceDetector + haptic vibration
   useEffect(() => {
     if (!open || cameraState !== "live" || reviewShot) return;
 
@@ -279,21 +374,65 @@ export function ChatCameraModal({
       c.height = 120;
       analyzeCanvasRef.current = c;
     }
+    if (faceDetectorRef.current === undefined) {
+      faceDetectorRef.current = createNativeFaceDetector();
+    }
     const canvas = analyzeCanvasRef.current;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return;
+
+    // Reset previous luma & face status cleanly on step switch
+    prevLumaRef.current = null;
+    readySinceRef.current = null;
+    nativeFaceOkRef.current = null;
 
     const timer = window.setInterval(() => {
       const video = videoRef.current;
       if (!video || video.readyState < 2 || video.videoWidth === 0) return;
 
       ctx.drawImage(video, 0, 0, 160, 120);
+
+      // Run native FaceDetector asynchronously on Front Smile when supported by the browser
+      const detector = faceDetectorRef.current;
+      if (
+        detector &&
+        (!currentStep || currentStep.angle === "FRONT_SMILE") &&
+        !faceDetectBusyRef.current
+      ) {
+        faceDetectBusyRef.current = true;
+        void detector
+          .detect(canvas)
+          .then((faces) => {
+            const aligned = faces.some((f) => {
+              const b = f.boundingBox;
+              const cx = (b.x + b.width / 2) / 160;
+              const cy = (b.y + b.height / 2) / 120;
+              return (
+                b.width >= 26 &&
+                b.height >= 26 &&
+                cx >= 0.22 &&
+                cx <= 0.78 &&
+                cy >= 0.18 &&
+                cy <= 0.82
+              );
+            });
+            nativeFaceOkRef.current = aligned;
+          })
+          .catch(() => {
+            nativeFaceOkRef.current = null;
+          })
+          .finally(() => {
+            faceDetectBusyRef.current = false;
+          });
+      }
+
       const { result, currentLuma } = analyzeDentalFrame(
         ctx,
         160,
         120,
         currentStep,
         prevLumaRef.current,
+        nativeFaceOkRef.current,
       );
       prevLumaRef.current = currentLuma;
       setHint(result.hint);
@@ -328,7 +467,7 @@ export function ChatCameraModal({
         readySinceRef.current = null;
         setIsReady(false);
       }
-    }, 165); // ~6 FPS
+    }, 120); // ~8 FPS for responsive alignment lock
 
     return () => window.clearInterval(timer);
   }, [open, cameraState, reviewShot, currentStep]);
@@ -385,12 +524,15 @@ export function ChatCameraModal({
     window.setTimeout(() => setShutterFlash(false), 120);
 
     const captureCanvas = document.createElement("canvas");
-    captureCanvas.width = video.videoWidth;
-    captureCanvas.height = video.videoHeight;
+    const longest = Math.max(video.videoWidth, video.videoHeight);
+    const scale =
+      longest > MAX_UPLOAD_DIMENSION ? MAX_UPLOAD_DIMENSION / longest : 1;
+    captureCanvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    captureCanvas.height = Math.max(1, Math.round(video.videoHeight * scale));
     const ctx = captureCanvas.getContext("2d");
     if (!ctx) return;
 
-    // Capture true un-mirrored clinical orientation
+    // Capture true un-mirrored clinical orientation at bounded resolution
     ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
 
     captureCanvas.toBlob(
@@ -405,7 +547,7 @@ export function ChatCameraModal({
         });
       },
       "image/jpeg",
-      0.92,
+      UPLOAD_JPEG_QUALITY,
     );
   }
 
@@ -443,6 +585,47 @@ export function ChatCameraModal({
     }
   }
 
+  async function uploadSingleShotWithRetry(
+    shot: QueuedPhoto,
+  ): Promise<UploadedChatPhoto> {
+    const optimizedBlob = await compressPhotoBlob(shot.blob);
+    let lastErr: unknown = null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const form = new FormData();
+        const filename = `syc-${shot.angle.toLowerCase()}-${Date.now()}.jpg`;
+        form.append("file", optimizedBlob, filename);
+
+        const res = await apiRequest<{ id: string; dentalAngle: DentalAngle }>(
+          `/api/v1/patients/me/medical-files?dentalAngle=${encodeURIComponent(
+            shot.angle,
+          )}&shareWithConsultant=${shareWithConsultant ? "true" : "false"}`,
+          {
+            method: "POST",
+            body: form,
+          },
+        );
+        return {
+          fileId: res.id,
+          angle: res.dentalAngle,
+          previewUrl: shot.previewUrl,
+        };
+      } catch (err) {
+        lastErr = err;
+        // Only retry on transient network or 5xx errors
+        const isTransient =
+          !(err instanceof ApiError) || err.status >= 500 || err.status === 429;
+        if (!isTransient || attempt === 1) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+
+    throw lastErr;
+  }
+
   async function uploadAndSendAll() {
     const allShots = reviewShot
       ? [
@@ -455,43 +638,69 @@ export function ChatCameraModal({
 
     if (allShots.length === 0 || uploading) return;
     setUploading(true);
-    try {
-      const uploaded: UploadedChatPhoto[] = [];
-      for (const shot of allShots) {
-        const form = new FormData();
-        const filename = `syc-${shot.angle.toLowerCase()}-${Date.now()}.jpg`;
-        form.append("file", shot.blob, filename);
+    setUploadErrors([]);
 
-        const res = await apiRequest<{ id: string; dentalAngle: DentalAngle }>(
-          `/api/v1/patients/me/medical-files?dentalAngle=${encodeURIComponent(
-            shot.angle,
-          )}&shareWithConsultant=${shareWithConsultant ? "true" : "false"}`,
-          {
-            method: "POST",
-            body: form,
-          },
-        );
-        uploaded.push({
-          fileId: res.id,
-          angle: res.dentalAngle,
-          previewUrl: shot.previewUrl,
-        });
+    const uploaded: UploadedChatPhoto[] = [];
+    const failedShots: QueuedPhoto[] = [];
+    const errors: string[] = [];
+
+    try {
+      for (let i = 0; i < allShots.length; i++) {
+        const shot = allShots[i]!;
+        const label = getDentalAngleLabel(shot.angle);
+        setUploadProgress(`Uploading ${i + 1} of ${allShots.length} (${label})…`);
+        try {
+          const result = await uploadSingleShotWithRetry(shot);
+          uploaded.push(result);
+        } catch (err) {
+          failedShots.push(shot);
+          const reason =
+            err instanceof ApiError
+              ? err.status === 413 || err.code === "FILE_TOO_LARGE"
+                ? "File is too large (max 10 MB)"
+                : err.status === 429
+                  ? "Too many uploads in a moment — please tap Send again"
+                  : err.status >= 500
+                    ? "Server busy — tap Send to retry this photo"
+                    : err.detail
+              : "Network error — tap Send to retry";
+          errors.push(`${label}: ${reason}`);
+        }
       }
 
-      stopStream();
-      await onPhotosUploaded(uploaded);
-      setQueuedShots([]);
-      setReviewShot(null);
-      setStepIdx(0);
-      onClose();
+      if (uploaded.length > 0) {
+        setUploadProgress("Attaching photos to chat…");
+        await onPhotosUploaded(uploaded);
+      }
+
+      if (failedShots.length === 0) {
+        stopStream();
+        setQueuedShots([]);
+        setReviewShot(null);
+        setStepIdx(0);
+        setUploadErrors([]);
+        onClose();
+      } else {
+        // Keep only the failed shots in queue so retrying never duplicates already-sent photos
+        setQueuedShots(failedShots);
+        setReviewShot(null);
+        setUploadErrors(errors);
+        pushToast(
+          uploaded.length > 0
+            ? `${uploaded.length} photo(s) sent; ${failedShots.length} failed — tap Send to retry.`
+            : errors[0] ?? "Could not upload photo. Please try again.",
+          "error",
+        );
+      }
     } catch (err) {
-      pushToast(
+      const msg =
         err instanceof ApiError
           ? err.detail
-          : "Unable to send photo right now.",
-        "error",
-      );
+          : "Unable to attach photos to chat right now.";
+      setUploadErrors([msg]);
+      pushToast(msg, "error");
     } finally {
+      setUploadProgress(null);
       setUploading(false);
     }
   }
@@ -520,15 +729,9 @@ export function ChatCameraModal({
         className="hidden"
       />
 
-      {/* Full-bleed Viewfinder or Captured Review */}
+      {/* Full-bleed Viewfinder (stays mounted so stream stays alive across all 6 steps) */}
       <div className="relative flex-1 w-full h-full overflow-hidden">
-        {reviewShot ? (
-          <img
-            src={reviewShot.previewUrl}
-            alt={getDentalAngleLabel(reviewShot.angle)}
-            className="h-full w-full object-contain bg-[#0D1A14]"
-          />
-        ) : cameraState === "denied" || cameraState === "unsupported" ? (
+        {cameraState === "denied" || cameraState === "unsupported" ? (
           <div className="h-full w-full flex flex-col items-center justify-center px-6 text-center space-y-5">
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1D3B2F] text-[#E89A73]">
               <Camera className="h-7 w-7" aria-hidden="true" />
@@ -565,9 +768,10 @@ export function ChatCameraModal({
               className={[
                 "h-full w-full object-cover",
                 facing === "user" ? "-scale-x-100" : "",
+                reviewShot ? "invisible" : "",
               ].join(" ")}
             />
-            {mode === "guided" && currentStep && (
+            {!reviewShot && mode === "guided" && currentStep && (
               <DentalOverlaySvg
                 angle={currentStep.angle as GuidedDentalAngle}
                 ready={isReady}
@@ -580,6 +784,14 @@ export function ChatCameraModal({
               />
             )}
           </>
+        )}
+
+        {reviewShot && (
+          <img
+            src={reviewShot.previewUrl}
+            alt={getDentalAngleLabel(reviewShot.angle)}
+            className="absolute inset-0 z-10 h-full w-full object-contain bg-[#0D1A14]"
+          />
         )}
 
         {/* Top Floating Controls (safe-top-pad) */}
@@ -706,6 +918,25 @@ export function ChatCameraModal({
 
         {/* Bottom Floating Controls (safe-bottom-pad) */}
         <div className="absolute inset-x-0 bottom-0 z-20 safe-bottom-pad bg-gradient-to-t from-[#0D1A14]/92 via-[#0D1A14]/65 to-transparent px-5 pt-8 pb-6 space-y-4">
+          {uploadErrors.length > 0 && (
+            <div
+              role="alert"
+              className="mx-auto max-w-md rounded-2xl border border-[#F5DDD1]/30 bg-[#8C2D19]/90 px-3.5 py-2.5 text-[12.5px] text-[#FFFDF8] space-y-1"
+            >
+              {uploadErrors.map((msg, idx) => (
+                <p key={idx}>{msg}</p>
+              ))}
+            </div>
+          )}
+
+          {uploadProgress && (
+            <div className="flex justify-center">
+              <span className="inline-flex items-center gap-2 rounded-full bg-[#1D3B2F] px-3.5 py-1.5 text-[13px] font-semibold text-[#F3ECE1] border border-[#F3ECE1]/20">
+                {uploadProgress}
+              </span>
+            </div>
+          )}
+
           {/* Live Status Pill */}
           {!reviewShot && cameraState === "live" && (
             <div className="flex justify-center">
@@ -761,7 +992,7 @@ export function ChatCameraModal({
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
                 {uploading
-                  ? "Sending securely…"
+                  ? (uploadProgress ?? "Sending securely…")
                   : `Send in chat (${totalPendingCount})`}
               </button>
             </div>
