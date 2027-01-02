@@ -124,6 +124,23 @@ export default async function RootLayout({
   const reqHeaders = await headers();
   const nonce = reqHeaders.get("x-nonce") ?? undefined;
 
+  const organizationJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "SelectYourClinic",
+    alternateName: "Select Your Clinic",
+    url: "https://selectyourclinic.com",
+    logo: "https://selectyourclinic.com/brand/logo-light.svg",
+    email: "info@selectyourclinic.com",
+    sameAs: [
+      "https://www.instagram.com/select_yourclinic",
+      "https://tiktok.com/@selectyourclinic",
+      "https://www.facebook.com/profile.php?id=61574788304817",
+      "https://pinterest.com/selectyourclinic",
+      "https://youtube.com/@selectyourclinic",
+    ],
+  };
+
   return (
     <html
       lang="en"
@@ -131,6 +148,13 @@ export default async function RootLayout({
       className={`${figtree.variable} ${fraunces.variable}`}
     >
       <body className="min-h-dvh bg-[#F3ECE1] text-[#1D3B2F] antialiased">
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(organizationJsonLd),
+          }}
+        />
         <AuthProvider>
           <ToastProvider>
             {children}

@@ -12,11 +12,13 @@ export default function robots(): MetadataRoute.Robots {
         allow: ["/", "/discover", "/guide", "/privacy", "/security", "/cookies"],
         disallow: [
           "/admin",
+          "/dashboard",
           "/clinic-portal",
           "/guide-portal",
           "/vault",
           "/matches",
           "/compare",
+          "/chat",
           "/consultant-chat",
           "/settings",
           "/mfa",
