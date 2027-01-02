@@ -20,6 +20,7 @@ import {
 } from "../../security/errors.js";
 import type { AuthenticatedActor } from "../../security/http-guards.js";
 import { writeAuditLog } from "../audit/audit.service.js";
+import { emitAdminEvent } from "../../services/adminRealtime.js";
 import { z } from "zod";
 
 export const PendingApprovalResponseSchema = z.object({
@@ -298,6 +299,16 @@ export async function queueAdminActionForApproval(
         .where(eq(users.role, "SUPER_ADMIN"))
         .limit(1);
 
+      let createdNotification: {
+        id: string;
+        type: "APPROVAL_REQUESTED";
+        title: string;
+        message: string;
+        relatedApprovalId: string | null;
+        readAt: null;
+        createdAt: string;
+      } | null = null;
+
       if (superAdmin) {
         const [requester] = await tx
           .select({ emailNormalized: users.emailNormalized })
@@ -311,18 +322,54 @@ export async function queueAdminActionForApproval(
         const actionPhrase =
           ADMIN_ACTION_LABELS[input.actionType] ?? "make an administrative change";
 
+        const notifId = randomUUID();
+        const notifCreatedAt = new Date();
+        const notifTitle = "Approval requested";
+        const notifMessage = `${requesterLabel} requested to ${actionPhrase}`;
+
         await tx.insert(adminNotifications).values({
+          id: notifId,
           recipientUserId: superAdmin.id,
           type: "APPROVAL_REQUESTED",
-          title: "Approval requested",
-          message: `${requesterLabel} requested to ${actionPhrase}`,
+          title: notifTitle,
+          message: notifMessage,
           relatedApprovalId: row!.id,
+          createdAt: notifCreatedAt,
         });
+
+        createdNotification = {
+          id: notifId,
+          type: "APPROVAL_REQUESTED",
+          title: notifTitle,
+          message: notifMessage,
+          relatedApprovalId: row!.id,
+          readAt: null,
+          createdAt: notifCreatedAt.toISOString(),
+        };
       }
 
-      return row!;
+      return { id: row!.id, createdNotification };
     },
   );
+
+  // Emit real-time SSE signals after transaction commits
+  if (inserted.createdNotification) {
+    emitAdminEvent({
+      audience: "SUPER_ADMIN",
+      type: "notification_created",
+      payload: { notification: inserted.createdNotification },
+    });
+  }
+  emitAdminEvent({
+    audience: "SUPER_ADMIN",
+    type: "approvals_updated",
+    payload: { approvalId: inserted.id },
+  });
+  emitAdminEvent({
+    audience: { userId: actor.userId },
+    type: "my_requests_updated",
+    payload: { approvalId: inserted.id },
+  });
 
   return {
     status: "pending_approval",

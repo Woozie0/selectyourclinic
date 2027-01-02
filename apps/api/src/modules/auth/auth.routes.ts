@@ -55,6 +55,7 @@ import {
   buildUserTelemetryUpdate,
   extractClientMetadata,
 } from "../../services/clientMetadata.js";
+import { emitAdminEvent } from "../../services/adminRealtime.js";
 
 const REFRESH_TTL_SECONDS = 7 * 24 * 3600; // 7 days
 const GOOGLE_OAUTH_STATE_TTL_SECONDS = 600; // 10 minutes
@@ -502,6 +503,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             return { userId };
           },
         );
+
+        emitAdminEvent({ audience: "ALL_ADMINS", type: "users_updated" });
 
         if (emailNormalized) {
           await deps.mailer

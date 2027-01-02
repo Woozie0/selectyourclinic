@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Check, RefreshCw, X } from "lucide-react";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
+import { useAdminRealtime } from "@/components/AdminRealtimeProvider";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useToast } from "@/design-system";
 
@@ -84,6 +85,7 @@ export default function SuperAdminApprovalsPage() {
 
 function SuperAdminApprovalsConsole() {
   const { pushToast } = useToast();
+  const { versions } = useAdminRealtime();
   const [filter, setFilter] = useState<"PENDING" | "ALL" | "APPROVED" | "REJECTED">("PENDING");
   const [items, setItems] = useState<PendingApprovalItem[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -92,25 +94,33 @@ function SuperAdminApprovalsConsole() {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  const loadApprovals = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiRequest<{
-        pendingCount: number;
-        items: PendingApprovalItem[];
-      }>(`/api/v1/super-admin/approvals?status=${filter}&limit=100`);
-      setItems(res.items);
-      setPendingCount(res.pendingCount);
-    } catch (err) {
-      if (err instanceof ApiError) pushToast(err.detail, "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, pushToast]);
+  const loadApprovals = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setLoading(true);
+      try {
+        const res = await apiRequest<{
+          pendingCount: number;
+          items: PendingApprovalItem[];
+        }>(`/api/v1/super-admin/approvals?status=${filter}&limit=100`);
+        setItems(res.items);
+        setPendingCount(res.pendingCount);
+      } catch (err) {
+        if (!opts?.silent && err instanceof ApiError) pushToast(err.detail, "error");
+      } finally {
+        if (!opts?.silent) setLoading(false);
+      }
+    },
+    [filter, pushToast],
+  );
 
   useEffect(() => {
     void loadApprovals();
   }, [loadApprovals]);
+
+  useEffect(() => {
+    if (versions.approvals === 0) return;
+    void loadApprovals({ silent: true });
+  }, [versions.approvals, loadApprovals]);
 
   async function handleApprove(id: string) {
     setBusyId(id);

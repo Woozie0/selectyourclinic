@@ -1,25 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
-
-export interface AdminNotificationItem {
-  id: string;
-  type: "APPROVAL_REQUESTED" | "REQUEST_APPROVED" | "REQUEST_REJECTED";
-  title: string;
-  message: string;
-  relatedApprovalId: string | null;
-  readAt: string | null;
-  createdAt: string;
-}
-
-interface NotificationsPayload {
-  unreadCount: number;
-  pendingApprovalsCount: number | null;
-  items: AdminNotificationItem[];
-}
+import { Bell, CheckCheck, Volume2, VolumeX } from "lucide-react";
+import {
+  useAdminRealtime,
+  type AdminNotificationItem,
+} from "./AdminRealtimeProvider";
 
 function formatRelativeTime(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -33,53 +20,21 @@ function formatRelativeTime(iso: string): string {
 
 export function AdminNotificationBell({
   isSuperAdmin,
-  onCountsChange,
 }: {
   isSuperAdmin: boolean;
-  onCountsChange?: (counts: {
-    unreadCount: number;
-    pendingApprovalsCount: number | null;
-  }) => void;
 }) {
   const router = useRouter();
+  const {
+    notifications,
+    unreadCount,
+    soundEnabled,
+    toggleSound,
+    markAsRead,
+    markAllRead,
+  } = useAdminRealtime();
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<AdminNotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [markingAll, setMarkingAll] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  const fetchNotifications = useCallback(async () => {
-    try {
-      const data = await apiRequest<NotificationsPayload>(
-        "/api/v1/admin/notifications",
-      );
-      setItems(data.items);
-      setUnreadCount(data.unreadCount);
-      onCountsChange?.({
-        unreadCount: data.unreadCount,
-        pendingApprovalsCount: data.pendingApprovalsCount,
-      });
-    } catch {
-      // Silent background poll failure
-    }
-  }, [onCountsChange]);
-
-  useEffect(() => {
-    void fetchNotifications();
-    const interval = window.setInterval(() => {
-      void fetchNotifications();
-    }, 20000);
-
-    const handleFocus = () => {
-      void fetchNotifications();
-    };
-    window.addEventListener("focus", handleFocus);
-
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", handleFocus);
-    };
-  }, [fetchNotifications]);
 
   useEffect(() => {
     if (!open) return;
@@ -97,19 +52,7 @@ export function AdminNotificationBell({
 
   async function handleNotificationClick(item: AdminNotificationItem) {
     if (!item.readAt) {
-      setItems((prev) =>
-        prev.map((n) =>
-          n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n,
-        ),
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-      try {
-        await apiRequest(`/api/v1/admin/notifications/${item.id}/read`, {
-          method: "POST",
-        });
-      } catch {
-        // Non-blocking
-      }
+      void markAsRead(item.id);
     }
     setOpen(false);
     router.push(isSuperAdmin ? "/admin/approvals" : "/admin/my-requests");
@@ -118,15 +61,7 @@ export function AdminNotificationBell({
   async function handleMarkAllRead() {
     setMarkingAll(true);
     try {
-      await apiRequest("/api/v1/admin/notifications/read-all", {
-        method: "POST",
-      });
-      const now = new Date().toISOString();
-      setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? now })));
-      setUnreadCount(0);
-      onCountsChange?.({ unreadCount: 0, pendingApprovalsCount: null });
-    } catch {
-      // Non-blocking
+      await markAllRead();
     } finally {
       setMarkingAll(false);
     }
@@ -159,26 +94,41 @@ export function AdminNotificationBell({
             <span className="text-[13.5px] font-semibold text-[#1D3B2F]">
               Notifications
             </span>
-            {unreadCount > 0 && (
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => void handleMarkAllRead()}
-                disabled={markingAll}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A8532C] hover:text-[#1D3B2F] transition-colors cursor-pointer disabled:opacity-50"
+                onClick={toggleSound}
+                aria-label={soundEnabled ? "Mute notification sound" : "Enable notification sound"}
+                title={soundEnabled ? "Sound on" : "Sound muted"}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#1D3B2F]/15 text-[#1D3B2F]/75 hover:text-[#1D3B2F] hover:bg-[#F3ECE1] transition-colors cursor-pointer"
               >
-                <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Mark all read</span>
+                {soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-[#1D3B2F]/45" aria-hidden="true" />
+                )}
               </button>
-            )}
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleMarkAllRead()}
+                  disabled={markingAll}
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-[#A8532C] hover:text-[#1D3B2F] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Mark all read</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          {items.length === 0 ? (
+          {notifications.length === 0 ? (
             <div className="px-4 py-8 text-center text-[13px] text-[#3F594E]">
               No notifications yet.
             </div>
           ) : (
             <div className="max-h-80 overflow-y-auto divide-y divide-[#1D3B2F]/10">
-              {items.map((item) => {
+              {notifications.map((item) => {
                 const unread = !item.readAt;
                 return (
                   <button

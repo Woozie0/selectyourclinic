@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
 import { AdminNotificationBell } from "@/components/AdminNotificationBell";
+import { useAdminRealtime } from "@/components/AdminRealtimeProvider";
 import { Badge, Button, Card, Skeleton, useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -123,21 +124,14 @@ function AdminConsole() {
   const { logout, user } = useAuth();
   const { pushToast } = useToast();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const {
+    unreadCount: unreadNotificationsCount,
+    pendingApprovalsCount,
+    versions,
+  } = useAdminRealtime();
   const [section, setSection] = useState<AdminSection>("users");
-  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
-  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
   const [queuedApprovalBanner, setQueuedApprovalBanner] = useState<string | null>(
     null,
-  );
-
-  const handleNotificationCountsChange = useCallback(
-    (counts: { unreadCount: number; pendingApprovalsCount: number | null }) => {
-      setUnreadNotificationsCount(counts.unreadCount);
-      if (counts.pendingApprovalsCount !== null) {
-        setPendingApprovalsCount(counts.pendingApprovalsCount);
-      }
-    },
-    [],
   );
 
   // Overview KPIs
@@ -161,28 +155,31 @@ function AdminConsole() {
   const limit = 25;
   const [loadingLogs, setLoadingLogs] = useState(false);
 
-  const loadCoreData = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [ov, usr, cli] = await Promise.all([
-        apiRequest<AdminOverviewMetrics>("/api/v1/admin/overview"),
-        apiRequest<{ total: number; items: AdminUserRow[] }>(
-          "/api/v1/admin/users?limit=200",
-        ),
-        apiRequest<{ items: AdminClinicRow[] }>("/api/v1/admin/clinics"),
-      ]);
-      setOverview(ov);
-      setUsersList(usr.items);
-      setUsersTotal(usr.total);
-      setClinics(cli.items);
-    } catch (err) {
-      if (err instanceof ApiError) pushToast(err.detail, "error");
-    } finally {
-      setLoadingUsers(false);
-      setLoadingClinics(false);
-      setRefreshing(false);
-    }
-  }, [pushToast]);
+  const loadCoreData = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setRefreshing(true);
+      try {
+        const [ov, usr, cli] = await Promise.all([
+          apiRequest<AdminOverviewMetrics>("/api/v1/admin/overview"),
+          apiRequest<{ total: number; items: AdminUserRow[] }>(
+            "/api/v1/admin/users?limit=200",
+          ),
+          apiRequest<{ items: AdminClinicRow[] }>("/api/v1/admin/clinics"),
+        ]);
+        setOverview(ov);
+        setUsersList(usr.items);
+        setUsersTotal(usr.total);
+        setClinics(cli.items);
+      } catch (err) {
+        if (!opts?.silent && err instanceof ApiError) pushToast(err.detail, "error");
+      } finally {
+        setLoadingUsers(false);
+        setLoadingClinics(false);
+        if (!opts?.silent) setRefreshing(false);
+      }
+    },
+    [pushToast],
+  );
 
   const loadLogs = useCallback(async () => {
     setLoadingLogs(true);
@@ -208,14 +205,15 @@ function AdminConsole() {
 
   useEffect(() => {
     void loadCoreData();
-    if (isSuperAdmin) {
-      apiRequest<{ pendingCount: number }>(
-        "/api/v1/super-admin/approvals?status=PENDING&limit=1",
-      )
-        .then((res) => setPendingApprovalsCount(res.pendingCount))
-        .catch(() => {});
+  }, [loadCoreData]);
+
+  // Live background refresh whenever SSE signals users/clinics/matches changed
+  useEffect(() => {
+    if (versions.users === 0 && versions.clinics === 0 && versions.matches === 0) {
+      return;
     }
-  }, [loadCoreData, isSuperAdmin]);
+    void loadCoreData({ silent: true });
+  }, [versions.users, versions.clinics, versions.matches, loadCoreData]);
 
   useEffect(() => {
     const handler = () => {
@@ -546,10 +544,7 @@ function AdminConsole() {
             </AnimatePresence>
 
             <div className="flex items-center gap-2.5 self-start sm:self-end">
-              <AdminNotificationBell
-                isSuperAdmin={isSuperAdmin}
-                onCountsChange={handleNotificationCountsChange}
-              />
+              <AdminNotificationBell isSuperAdmin={isSuperAdmin} />
               <Button
                 variant="secondary"
                 size="md"

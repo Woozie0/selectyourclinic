@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, CheckCheck, RefreshCw } from "lucide-react";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
+import { useAdminRealtime } from "@/components/AdminRealtimeProvider";
 import { useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
 
@@ -72,38 +73,41 @@ export default function AdminMyRequestsPage() {
 
 function MyRequestsConsole() {
   const { pushToast } = useToast();
+  const { versions, markAllRead } = useAdminRealtime();
   const [items, setItems] = useState<MyRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
 
-  const loadRequests = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiRequest<{ items: MyRequestItem[] }>(
-        "/api/v1/admin/my-requests",
-      );
-      setItems(res.items);
-    } catch (err) {
-      if (err instanceof ApiError) pushToast(err.detail, "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [pushToast]);
+  const loadRequests = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!opts?.silent) setLoading(true);
+      try {
+        const res = await apiRequest<{ items: MyRequestItem[] }>(
+          "/api/v1/admin/my-requests",
+        );
+        setItems(res.items);
+      } catch (err) {
+        if (!opts?.silent && err instanceof ApiError) pushToast(err.detail, "error");
+      } finally {
+        if (!opts?.silent) setLoading(false);
+      }
+    },
+    [pushToast],
+  );
 
   const markNotificationsRead = useCallback(async () => {
-    try {
-      await apiRequest("/api/v1/admin/notifications/read-all", {
-        method: "POST",
-      });
-    } catch {
-      // Non-blocking
-    }
-  }, []);
+    await markAllRead();
+  }, [markAllRead]);
 
   useEffect(() => {
     void loadRequests();
     void markNotificationsRead();
   }, [loadRequests, markNotificationsRead]);
+
+  useEffect(() => {
+    if (versions.myRequests === 0) return;
+    void loadRequests({ silent: true });
+  }, [versions.myRequests, loadRequests]);
 
   const visible = items.filter((i) =>
     filter === "ALL" ? true : i.status === filter,

@@ -28,6 +28,7 @@ import {
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { writeAuditLog, writeSystemAuditLog } from "../audit/audit.service.js";
 import { NULLIFIED_TELEMETRY_FIELDS } from "../../services/clientMetadata.js";
+import { emitAdminEvent } from "../../services/adminRealtime.js";
 import {
   executeApprovedAdminAction,
   formatAdminActionSummary,
@@ -224,16 +225,32 @@ export function createSuperAdminApprovalsRoutes(
               },
             });
 
-            await tx.insert(adminNotifications).values({
-              recipientUserId: locked.requestedByAdminId,
-              type: "REQUEST_APPROVED",
-              title: "Request approved",
-              message: `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was approved.`,
-              relatedApprovalId: locked.id,
-            });
+            const [insertedNotif] = await tx
+              .insert(adminNotifications)
+              .values({
+                recipientUserId: locked.requestedByAdminId,
+                type: "REQUEST_APPROVED",
+                title: "Request approved",
+                message: `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was approved.`,
+                relatedApprovalId: locked.id,
+              })
+              .returning();
 
             return {
               actionType: locked.actionType,
+              targetResource: locked.targetResource,
+              requestedByAdminId: locked.requestedByAdminId,
+              notification: insertedNotif
+                ? {
+                    id: insertedNotif.id,
+                    type: insertedNotif.type,
+                    title: insertedNotif.title,
+                    message: insertedNotif.message,
+                    relatedApprovalId: insertedNotif.relatedApprovalId,
+                    readAt: null,
+                    createdAt: insertedNotif.createdAt.toISOString(),
+                  }
+                : null,
               result: exec.result,
               revokedSessionIds: exec.revokedSessionIds,
             };
@@ -242,6 +259,34 @@ export function createSuperAdminApprovalsRoutes(
 
         for (const sid of outcome.revokedSessionIds) {
           await valkey.set(`session:revoked:${sid}`, "1", "EX", 900);
+        }
+
+        // Emit real-time SSE signals after commit
+        emitAdminEvent({
+          audience: "SUPER_ADMIN",
+          type: "approvals_updated",
+          payload: { approvalId },
+        });
+        if (outcome.notification) {
+          emitAdminEvent({
+            audience: { userId: outcome.requestedByAdminId },
+            type: "notification_created",
+            payload: { notification: outcome.notification },
+          });
+        }
+        emitAdminEvent({
+          audience: { userId: outcome.requestedByAdminId },
+          type: "my_requests_updated",
+          payload: { approvalId, status: "APPROVED" },
+        });
+        if (outcome.targetResource === "user") {
+          emitAdminEvent({ audience: "ALL_ADMINS", type: "users_updated" });
+        } else if (
+          outcome.targetResource === "clinic" ||
+          outcome.targetResource === "clinic_credits" ||
+          outcome.targetResource === "clinic_knowledge"
+        ) {
+          emitAdminEvent({ audience: "ALL_ADMINS", type: "clinics_updated" });
         }
 
         return {
@@ -280,7 +325,7 @@ export function createSuperAdminApprovalsRoutes(
         const approvalId = request.params.id;
         const body = (request.body ?? {}) as { reason?: string };
 
-        await withDbContext(
+        const rejectOutcome = await withDbContext(
           { userId: actor.userId, role: "SUPER_ADMIN" },
           async (tx) => {
             const lockedRows = await tx
@@ -322,17 +367,53 @@ export function createSuperAdminApprovalsRoutes(
             });
 
             const cleanReason = body.reason?.trim();
-            await tx.insert(adminNotifications).values({
-              recipientUserId: locked.requestedByAdminId,
-              type: "REQUEST_REJECTED",
-              title: "Request rejected",
-              message: cleanReason
-                ? `Your request was rejected: ${cleanReason}`
-                : `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was rejected.`,
-              relatedApprovalId: locked.id,
-            });
+            const [insertedNotif] = await tx
+              .insert(adminNotifications)
+              .values({
+                recipientUserId: locked.requestedByAdminId,
+                type: "REQUEST_REJECTED",
+                title: "Request rejected",
+                message: cleanReason
+                  ? `Your request was rejected: ${cleanReason}`
+                  : `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was rejected.`,
+                relatedApprovalId: locked.id,
+              })
+              .returning();
+
+            return {
+              requestedByAdminId: locked.requestedByAdminId,
+              notification: insertedNotif
+                ? {
+                    id: insertedNotif.id,
+                    type: insertedNotif.type,
+                    title: insertedNotif.title,
+                    message: insertedNotif.message,
+                    relatedApprovalId: insertedNotif.relatedApprovalId,
+                    readAt: null,
+                    createdAt: insertedNotif.createdAt.toISOString(),
+                  }
+                : null,
+            };
           },
         );
+
+        emitAdminEvent({
+          audience: "SUPER_ADMIN",
+          type: "approvals_updated",
+          payload: { approvalId },
+        });
+        if (rejectOutcome.notification) {
+          emitAdminEvent({
+            audience: { userId: rejectOutcome.requestedByAdminId },
+            type: "notification_created",
+            payload: { notification: rejectOutcome.notification },
+          });
+        }
+        emitAdminEvent({
+          audience: { userId: rejectOutcome.requestedByAdminId },
+          type: "my_requests_updated",
+          payload: { approvalId, status: "REJECTED" },
+        });
 
         return {
           status: "REJECTED" as const,
@@ -557,6 +638,8 @@ export function createSuperAdminApprovalsRoutes(
         for (const sid of outcome.revokedSessionIds) {
           await valkey.set(`session:revoked:${sid}`, "1", "EX", 900);
         }
+
+        emitAdminEvent({ audience: "ALL_ADMINS", type: "users_updated" });
 
         return {
           deleted: true as const,

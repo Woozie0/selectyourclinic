@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { and, count, desc, eq, gte, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -35,6 +35,12 @@ import {
   formatAdminActionSummary,
   queueAdminActionForApproval,
 } from "./maker-checker.service.js";
+import {
+  adminEventBus,
+  canReceiveAdminEvent,
+  emitAdminEvent,
+  type AdminRealtimeEvent,
+} from "../../services/adminRealtime.js";
 import { ForbiddenError } from "../../security/errors.js";
 
 export function createAdminRoutes(
@@ -125,6 +131,192 @@ export function createAdminRoutes(
     };
 
     const adminOnly = [...adminRead, makerCheckerGuard];
+
+    // Emit live directory refresh signals after direct SUPER_ADMIN mutations succeed (200/201)
+    app.addHook("onResponse", async (request, reply) => {
+      const method = request.method.toUpperCase();
+      if (
+        (method === "POST" ||
+          method === "PUT" ||
+          method === "PATCH" ||
+          method === "DELETE") &&
+        (reply.statusCode === 200 || reply.statusCode === 201)
+      ) {
+        const pattern = (request.routeOptions?.url ?? "").replace(
+          /^\/api\/v1\/admin/,
+          "",
+        );
+        if (pattern.startsWith("/users")) {
+          emitAdminEvent({ audience: "ALL_ADMINS", type: "users_updated" });
+        } else if (pattern.startsWith("/clinics")) {
+          emitAdminEvent({ audience: "ALL_ADMINS", type: "clinics_updated" });
+        } else if (pattern.startsWith("/matches")) {
+          emitAdminEvent({ audience: "ALL_ADMINS", type: "matches_updated" });
+        }
+      }
+    });
+
+    // Track active admin SSE streams for clean shutdown
+    const activeAdminStreams = new Set<() => void>();
+    app.addHook("onClose", async () => {
+      for (const closeFn of activeAdminStreams) {
+        closeFn();
+      }
+      activeAdminStreams.clear();
+    });
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/admin/events — Authenticated Server-Sent Events stream
+    // Uses HttpOnly refresh session cookie (or Bearer header) strictly for
+    // MFA-verified PLATFORM_ADMIN / SUPER_ADMIN; returns 403 for everyone else.
+    // -------------------------------------------------------------------------
+    app.get(
+      "/events",
+      {
+        schema: {
+          tags: ["Admin"],
+          summary: "Real-time Admin Console Server-Sent Events stream",
+        },
+      },
+      async (request, reply) => {
+        let subscriber: {
+          userId: string;
+          role: "PLATFORM_ADMIN" | "SUPER_ADMIN";
+        } | null = null;
+
+        // 1. Try Bearer token if provided
+        if (request.headers.authorization?.startsWith("Bearer ")) {
+          try {
+            await (guards.requireAuth as unknown as (
+              req: typeof request,
+              rep: typeof reply,
+            ) => Promise<void>)(request, reply);
+            const actor = request.actor;
+            if (
+              actor &&
+              actor.mfa &&
+              (actor.role === "PLATFORM_ADMIN" || actor.role === "SUPER_ADMIN")
+            ) {
+              subscriber = { userId: actor.userId, role: actor.role };
+            }
+          } catch {
+            subscriber = null;
+          }
+        }
+
+        // 2. Authenticate via HttpOnly refresh session cookie (standard EventSource path)
+        if (!subscriber) {
+          const cookieName = env?.COOKIE_SECURE
+            ? "__Host-syc_refresh"
+            : "syc_refresh";
+          const rawCookie =
+            request.cookies[cookieName] ??
+            request.cookies["__Host-syc_refresh"] ??
+            request.cookies["syc_refresh"];
+
+          if (rawCookie) {
+            const refreshHash = createHash("sha256")
+              .update(rawCookie, "utf8")
+              .digest("hex");
+
+            const sessionUser = await withDbContext(
+              {
+                userId: "00000000-0000-4000-8000-000000000000",
+                role: "PLATFORM_ADMIN",
+              },
+              async (tx) => {
+                const [row] = await tx
+                  .select({
+                    sessionId: userSessions.id,
+                    mfaVerified: userSessions.mfaVerified,
+                    userId: users.id,
+                    role: users.role,
+                    isActive: users.isActive,
+                  })
+                  .from(userSessions)
+                  .innerJoin(users, eq(userSessions.userId, users.id))
+                  .where(
+                    and(
+                      eq(userSessions.refreshTokenHash, refreshHash),
+                      isNull(userSessions.revokedAt),
+                      gte(userSessions.expiresAt, new Date()),
+                    ),
+                  )
+                  .limit(1);
+                return row ?? null;
+              },
+            );
+
+            if (
+              sessionUser &&
+              sessionUser.isActive &&
+              sessionUser.mfaVerified &&
+              (sessionUser.role === "PLATFORM_ADMIN" ||
+                sessionUser.role === "SUPER_ADMIN")
+            ) {
+              const isRevoked = await getValkey().get(
+                `session:revoked:${sessionUser.sessionId}`,
+              );
+              if (isRevoked === null) {
+                subscriber = {
+                  userId: sessionUser.userId,
+                  role: sessionUser.role,
+                };
+              }
+            }
+          }
+        }
+
+        if (!subscriber) {
+          throw new ForbiddenError(
+            "Admin real-time stream requires an authenticated admin session",
+            "ADMIN_SSE_FORBIDDEN",
+          );
+        }
+
+        const verifiedSubscriber = subscriber;
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        });
+        raw.write(`event: ready\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+        const onEvent = (event: AdminRealtimeEvent) => {
+          if (raw.writableEnded) return;
+          if (!canReceiveAdminEvent(verifiedSubscriber, event)) return;
+          const payload = JSON.stringify({
+            type: event.type,
+            ...(event.payload ?? {}),
+            timestamp: event.timestamp,
+          });
+          raw.write(`event: ${event.type}\ndata: ${payload}\n\n`);
+        };
+
+        adminEventBus.on("admin_event", onEvent);
+
+        const heartbeat = setInterval(() => {
+          if (!raw.writableEnded) {
+            raw.write(`: heartbeat\n\n`);
+          }
+        }, 20000);
+
+        const cleanup = () => {
+          clearInterval(heartbeat);
+          adminEventBus.off("admin_event", onEvent);
+          activeAdminStreams.delete(cleanup);
+          if (!raw.writableEnded) {
+            raw.end();
+          }
+        };
+
+        activeAdminStreams.add(cleanup);
+        request.raw.on("close", cleanup);
+      },
+    );
 
     // GET /api/v1/admin/overview — Live platform summary metrics
     app.get(
