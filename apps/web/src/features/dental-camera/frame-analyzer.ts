@@ -150,17 +150,17 @@ export function analyzeDentalFrame(
 
   const allPassed = lightingOk && sharpnessOk && stabilityOk && subjectDetected;
 
-  let hint = "Perfect — tap to capture";
+  let hint = "Ready";
   if (meanLuma < 38) {
-    hint = "Move toward soft, even light";
+    hint = "More light";
   } else if (meanLuma > 240 || clippedRatio >= 0.35) {
-    hint = "Reduce direct glare";
+    hint = "Reduce glare";
   } else if (!subjectDetected) {
-    hint = step ? step.framingHint : "Center your face and teeth in the guide";
+    hint = step ? step.framingHint : "Center in frame";
   } else if (!stabilityOk) {
-    hint = "Hold your phone steady";
+    hint = "Hold steady";
   } else if (!sharpnessOk) {
-    hint = "Keep the frame in focus";
+    hint = "Keep in focus";
   }
 
   return {

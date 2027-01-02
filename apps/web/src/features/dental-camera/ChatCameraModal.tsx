@@ -808,56 +808,72 @@ export function ChatCameraModal({
           />
         )}
 
-        {/* Top Floating Controls (safe-top-pad) */}
-        <div className="absolute inset-x-0 top-0 z-20 safe-top-pad bg-gradient-to-b from-[#0D1A14]/85 via-[#0D1A14]/45 to-transparent px-4 pt-3 pb-6 space-y-3">
+        {/* Top Floating Controls: Minimal 6-segment bar + [X] / 1-line instruction / [Speaker, Torch, Flip] */}
+        <div className="absolute inset-x-0 top-0 z-20 safe-top-pad bg-gradient-to-b from-[#0D1A14]/85 via-[#0D1A14]/45 to-transparent px-4 pt-3 pb-6 space-y-2.5">
+          {mode === "guided" && (
+            <div
+              className="grid grid-cols-6 gap-1.5"
+              role="tablist"
+              aria-label="Dental photo steps"
+            >
+              {DENTAL_CAPTURE_STEPS.map((s, idx) => {
+                const captured = queuedShots.some((q) => q.angle === s.angle);
+                const active = idx === stepIdx;
+                return (
+                  <button
+                    key={s.angle}
+                    type="button"
+                    aria-label={`Step ${s.stepNumber}: ${s.shortLabel}`}
+                    data-testid={`camera-step-${s.angle}`}
+                    onClick={() => {
+                      if (!reviewShot) {
+                        setStepIdx(idx);
+                        setIsReady(false);
+                      }
+                    }}
+                    className="py-1 cursor-pointer group"
+                  >
+                    <span
+                      className={[
+                        "block h-1 w-full rounded-full transition-colors duration-[250ms]",
+                        active
+                          ? "bg-[#F3ECE1]"
+                          : captured
+                            ? "bg-[#2E7D5B]"
+                            : "bg-[#F3ECE1]/25 group-hover:bg-[#F3ECE1]/45",
+                      ].join(" ")}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={handleCloseClean}
               aria-label="Close camera"
               data-testid="chat-camera-close"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D1A14]/65 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0D1A14]/55 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
 
-            {/* Guided (6 views) vs Free Mode Toggle */}
-            <div className="inline-flex rounded-full bg-[#0D1A14]/70 p-1 border border-[#F3ECE1]/15">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("guided");
-                  setIsReady(false);
-                }}
-                data-testid="camera-mode-guided"
-                className={[
-                  "rounded-full px-3 py-1.5 text-[12px] font-semibold transition cursor-pointer",
-                  mode === "guided"
-                    ? "bg-[#F3ECE1] text-[#1D3B2F]"
-                    : "text-[#F3ECE1]/80 hover:text-[#F3ECE1]",
-                ].join(" ")}
-              >
-                Guided (6 views)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("free");
-                  setIsReady(false);
-                }}
-                data-testid="camera-mode-free"
-                className={[
-                  "rounded-full px-3 py-1.5 text-[12px] font-semibold transition cursor-pointer",
-                  mode === "free"
-                    ? "bg-[#F3ECE1] text-[#1D3B2F]"
-                    : "text-[#F3ECE1]/80 hover:text-[#F3ECE1]",
-                ].join(" ")}
-              >
-                Free photo
-              </button>
-            </div>
+            <p className="flex-1 min-w-0 text-center text-[13px] font-medium text-[#F3ECE1] leading-snug px-1 line-clamp-2">
+              {mode === "guided" && currentStep ? (
+                <>
+                  <span className="font-semibold text-[#E89A73]">
+                    {currentStep.stepNumber}/6 {currentStep.shortLabel}
+                  </span>{" "}
+                  · {currentStep.instruction}
+                </>
+              ) : (
+                "Free photo"
+              )}
+            </p>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               {voice.supported && (
                 <button
                   type="button"
@@ -877,7 +893,7 @@ export function ChatCameraModal({
                     voice.enabled ? "Voice guidance on" : "Voice guidance off"
                   }
                   data-testid="chat-camera-voice-toggle"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D1A14]/65 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0D1A14]/55 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
                 >
                   {voice.enabled ? (
                     <Volume2 className="h-4 w-4 text-[#E89A73]" />
@@ -891,7 +907,7 @@ export function ChatCameraModal({
                   type="button"
                   onClick={() => void toggleTorch()}
                   aria-label={torchOn ? "Turn off flash" : "Turn on flash"}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D1A14]/65 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0D1A14]/55 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
                 >
                   {torchOn ? (
                     <FlashlightOff className="h-4 w-4 text-[#E89A73]" />
@@ -906,60 +922,17 @@ export function ChatCameraModal({
                   onClick={handleSwitchCamera}
                   aria-label="Switch camera"
                   data-testid="chat-camera-switch"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D1A14]/65 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0D1A14]/55 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
                 >
-                  <SwitchCamera className="h-5 w-5" />
+                  <SwitchCamera className="h-4 w-4" />
                 </button>
               )}
             </div>
           </div>
-
-          {/* Concise Instruction + 1/6..6/6 Jump Pills */}
-          {mode === "guided" && currentStep && (
-            <div className="flex flex-col items-center gap-2">
-              <p className="text-center text-[13px] font-medium text-[#F3ECE1] bg-[#0D1A14]/60 px-3.5 py-1 rounded-full">
-                <span className="font-bold text-[#E89A73]">
-                  {currentStep.stepNumber}/6 · {currentStep.shortLabel}
-                </span>{" "}
-                — {currentStep.instruction}
-              </p>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5">
-                {DENTAL_CAPTURE_STEPS.map((s, idx) => {
-                  const captured = queuedShots.some((q) => q.angle === s.angle);
-                  const active = idx === stepIdx;
-                  return (
-                    <button
-                      key={s.angle}
-                      type="button"
-                      onClick={() => {
-                        if (!reviewShot) {
-                          setStepIdx(idx);
-                          setIsReady(false);
-                        }
-                      }}
-                      data-testid={`camera-step-${s.angle}`}
-                      className={[
-                        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap",
-                        active
-                          ? "bg-[#C4693F] text-[#FFFDF8]"
-                          : captured
-                            ? "bg-[#34D399]/25 text-[#A7F3D0] border border-[#34D399]/50"
-                            : "bg-[#0D1A14]/60 text-[#F3ECE1]/75 border border-[#F3ECE1]/15",
-                      ].join(" ")}
-                    >
-                      {captured && <Check className="h-3 w-3" aria-hidden="true" />}
-                      <span>{s.stepNumber}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Bottom Floating Controls (safe-bottom-pad) */}
-        <div className="absolute inset-x-0 bottom-0 z-20 safe-bottom-pad bg-gradient-to-t from-[#0D1A14]/92 via-[#0D1A14]/65 to-transparent px-5 pt-8 pb-6 space-y-4">
+        <div className="absolute inset-x-0 bottom-0 z-20 safe-bottom-pad bg-gradient-to-t from-[#0D1A14]/92 via-[#0D1A14]/65 to-transparent px-5 pt-8 pb-6 space-y-3.5">
           {uploadErrors.length > 0 && (
             <div
               role="alert"
@@ -979,26 +952,61 @@ export function ChatCameraModal({
             </div>
           )}
 
-          {/* Live Status Pill */}
+          {/* Subtle Status Indicator + Guided/Free Text Switch above shutter */}
           {!reviewShot && cameraState === "live" && (
-            <div className="flex justify-center">
+            <div className="flex flex-col items-center gap-2">
               <span
                 data-testid="camera-status-pill"
                 className={[
-                  "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-semibold transition-colors duration-[250ms]",
                   isReady
-                    ? "bg-[#10B981] text-[#052E16]"
-                    : "bg-[#0D1A14]/75 text-[#F3ECE1] border border-[#F3ECE1]/20",
+                    ? "bg-[#2E7D5B] text-[#F3ECE1]"
+                    : "bg-[#0D1A14]/65 text-[#F3ECE1]/90",
                 ].join(" ")}
               >
                 <span
                   className={[
-                    "h-2 w-2 rounded-full",
-                    isReady ? "bg-[#052E16]" : "bg-[#C4693F]",
+                    "h-1.5 w-1.5 rounded-full transition-colors duration-[250ms]",
+                    isReady ? "bg-[#F3ECE1]" : "bg-[#C4693F]",
                   ].join(" ")}
                 />
                 {hint}
               </span>
+
+              <div className="inline-flex items-center gap-4 text-[12px] font-semibold tracking-wide uppercase">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("guided");
+                    setIsReady(false);
+                  }}
+                  data-testid="camera-mode-guided"
+                  className={[
+                    "transition-colors cursor-pointer",
+                    mode === "guided"
+                      ? "text-[#E89A73]"
+                      : "text-[#F3ECE1]/55 hover:text-[#F3ECE1]/85",
+                  ].join(" ")}
+                >
+                  Guided
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("free");
+                    setIsReady(false);
+                  }}
+                  data-testid="camera-mode-free"
+                  className={[
+                    "transition-colors cursor-pointer",
+                    mode === "free"
+                      ? "text-[#E89A73]"
+                      : "text-[#F3ECE1]/55 hover:text-[#F3ECE1]/85",
+                  ].join(" ")}
+                >
+                  Free
+                </button>
+              </div>
             </div>
           )}
 
@@ -1058,16 +1066,16 @@ export function ChatCameraModal({
                 aria-label="Take photo"
                 data-testid="chat-camera-shutter"
                 className={[
-                  "relative flex h-[74px] w-[74px] items-center justify-center rounded-full border-4 transition-transform active:scale-95 cursor-pointer disabled:opacity-40",
+                  "relative flex h-[72px] w-[72px] items-center justify-center rounded-full border-4 transition-all duration-[250ms] active:scale-95 cursor-pointer disabled:opacity-40",
                   isReady
-                    ? "border-[#34D399] shadow-[0_0_0_6px_rgba(52,211,153,0.28)]"
+                    ? "border-[#2E7D5B] shadow-[0_0_0_6px_rgba(46,125,91,0.28)]"
                     : "border-[#F3ECE1]",
                 ].join(" ")}
               >
                 <span
                   className={[
-                    "h-[58px] w-[58px] rounded-full transition-colors",
-                    isReady ? "bg-[#34D399]" : "bg-[#F3ECE1]",
+                    "h-[56px] w-[56px] rounded-full transition-colors duration-[250ms]",
+                    isReady ? "bg-[#2E7D5B]" : "bg-[#F3ECE1]",
                   ].join(" ")}
                 />
               </button>

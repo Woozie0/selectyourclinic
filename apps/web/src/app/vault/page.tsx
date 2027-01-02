@@ -220,56 +220,105 @@ function VaultWorkspace() {
         </a>
       </div>
 
-      {/* Upload Dropzone */}
-      <Card
-        surface="warm-white"
-        className={[
-          "p-7 border-2 border-dashed transition-colors text-center",
-          dragOver ? "border-[#C4693F] bg-[#DDE6DB]/35" : "border-[#1D3B2F]/25",
-        ].join(" ")}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          const f = e.dataTransfer.files?.[0];
+      {/* Upload Area: Compact horizontal action strip once files exist, full dropzone when empty */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
+        aria-label="Choose medical file"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
           if (f) void uploadFile(f);
         }}
-      >
-        <div className="max-w-md mx-auto space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
-            <UploadCloud className="h-6 w-6" aria-hidden="true" />
+      />
+      {files.length > 0 ? (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) void uploadFile(f);
+          }}
+          className={[
+            "rounded-2xl border bg-[#FFFDF8] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors",
+            dragOver
+              ? "border-[#C4693F] bg-[#DDE6DB]/35"
+              : "border-[#1D3B2F]/14",
+          ].join(" ")}
+        >
+          <div className="flex items-center gap-3">
+            <UploadCloud
+              className="h-5 w-5 text-[#1D3B2F] shrink-0"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-[14.5px] font-semibold text-[#1D3B2F]">
+                Add another X-ray or dental photo
+              </p>
+              <p className="text-[12.5px] text-[#3F594E]">
+                JPEG, PNG, WebP, or PDF up to 10 MB · Location metadata removed
+                automatically
+              </p>
+            </div>
           </div>
-          <h2 className="text-[20px] font-semibold text-[#1D3B2F]">
-            Upload X-ray or dental photo
-          </h2>
-          <p className="text-[14px] text-[#3F594E]">
-            JPEG, PNG, WebP, or safe PDF · Max 10 MB · Automatic EXIF/GPS
-            removal
-          </p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            aria-label="Choose medical file"
-            className="sr-only"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void uploadFile(f);
-            }}
-          />
           <Button
             size="md"
+            variant="secondary"
             loading={uploading}
+            className="shrink-0 whitespace-nowrap"
             onClick={() => fileInputRef.current?.click()}
           >
-            Select file to upload
+            Upload file
           </Button>
         </div>
-      </Card>
+      ) : (
+        <Card
+          surface="warm-white"
+          className={[
+            "p-7 border border-dashed transition-colors text-center",
+            dragOver
+              ? "border-[#C4693F] bg-[#DDE6DB]/35"
+              : "border-[#1D3B2F]/25",
+          ].join(" ")}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) void uploadFile(f);
+          }}
+        >
+          <div className="max-w-md mx-auto space-y-3">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#DDE6DB] text-[#1D3B2F]">
+              <UploadCloud className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h2 className="text-[19px] font-semibold text-[#1D3B2F]">
+              Upload X-ray or dental photo
+            </h2>
+            <p className="text-[13.5px] text-[#3F594E]">
+              JPEG, PNG, WebP, or PDF · Max 10 MB · Location metadata removed
+              automatically
+            </p>
+            <Button
+              size="md"
+              loading={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Select file to upload
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {/* Two columns on desktop: Files + Per-Clinic Consent Controls */}
       {loading ? (
@@ -392,42 +441,74 @@ function VaultWorkspace() {
                         </Badge>
                       </div>
 
-                      <div className="space-y-2 pt-2 border-t border-[#1D3B2F]/10">
-                        <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                      <div className="space-y-3 pt-3 border-t border-[#1D3B2F]/10">
+                        <div className="flex items-center justify-between gap-3">
                           <span className="text-[14px] font-medium text-[#1D3B2F]">
                             Share medical files with this clinic
                           </span>
-                          <input
-                            type="checkbox"
-                            checked={displayFileAccess}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={displayFileAccess}
+                            aria-label={`Share medical files with ${mc.clinicName}`}
                             disabled={filePending}
-                            onChange={() =>
+                            onClick={() =>
                               void toggleClinicConsent(
                                 mc.clinicId,
                                 "MEDICAL_FILE_ACCESS",
                               )
                             }
-                            className="h-5 w-5 accent-[#1D3B2F]"
-                          />
-                        </label>
+                            className={[
+                              "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50",
+                              displayFileAccess
+                                ? "bg-[#1D3B2F]"
+                                : "bg-[#1D3B2F]/22",
+                            ].join(" ")}
+                          >
+                            <span
+                              className={[
+                                "inline-block h-4 w-4 transform rounded-full bg-[#FFFDF8] shadow-xs transition-transform duration-200",
+                                displayFileAccess
+                                  ? "translate-x-6"
+                                  : "translate-x-1",
+                              ].join(" ")}
+                            />
+                          </button>
+                        </div>
 
-                        <label className="flex items-center justify-between gap-3 cursor-pointer py-1">
+                        <div className="flex items-center justify-between gap-3">
                           <span className="text-[14px] font-medium text-[#1D3B2F]">
                             Cross-border encrypted transfer (KVKK / GDPR)
                           </span>
-                          <input
-                            type="checkbox"
-                            checked={displayKvkk}
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={displayKvkk}
+                            aria-label={`Cross-border encrypted transfer for ${mc.clinicName}`}
                             disabled={kvkkPending}
-                            onChange={() =>
+                            onClick={() =>
                               void toggleClinicConsent(
                                 mc.clinicId,
                                 "CROSS_BORDER_TRANSFER_KVKK",
                               )
                             }
-                            className="h-5 w-5 accent-[#1D3B2F]"
-                          />
-                        </label>
+                            className={[
+                              "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50",
+                              displayKvkk
+                                ? "bg-[#1D3B2F]"
+                                : "bg-[#1D3B2F]/22",
+                            ].join(" ")}
+                          >
+                            <span
+                              className={[
+                                "inline-block h-4 w-4 transform rounded-full bg-[#FFFDF8] shadow-xs transition-transform duration-200",
+                                displayKvkk
+                                  ? "translate-x-6"
+                                  : "translate-x-1",
+                              ].join(" ")}
+                            />
+                          </button>
+                        </div>
                       </div>
 
                       <p className="text-[12px] text-[#3F594E] flex items-center gap-1.5">

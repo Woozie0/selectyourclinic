@@ -17,11 +17,63 @@ interface InboxNotification {
 }
 
 export function NotificationBell() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const reduced = useReducedMotion();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Hydrate recent real activity from existing patient matches/offers on mount
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== "PATIENT") return;
+    let active = true;
+    apiRequest<{
+      items: Array<{
+        id: string;
+        clinicName: string;
+        state: string;
+        offers?: Array<{ id: string; createdAt: string }>;
+      }>;
+    }>("/api/v1/matches/")
+      .then((res) => {
+        if (!active) return;
+        const seeded: InboxNotification[] = [];
+        for (const m of res.items.slice(0, 6)) {
+          if (m.offers && m.offers.length > 0) {
+            seeded.push({
+              id: `offer-${m.offers[0]!.id}`,
+              title: `${m.clinicName} sent a treatment plan`,
+              body: "Open to review your consultation plan and pricing.",
+              href: `/matches/${m.id}`,
+              createdAt: new Date(m.offers[0]!.createdAt).toLocaleDateString(),
+              read: true,
+            });
+          } else if (m.state === "MATCHED" || m.state === "CONSULTATION_BOOKED") {
+            seeded.push({
+              id: `match-${m.id}`,
+              title: `Active match with ${m.clinicName}`,
+              body: "Encrypted clinic chat is open.",
+              href: `/matches/${m.id}`,
+              createdAt: "Active",
+              read: true,
+            });
+          }
+        }
+        if (seeded.length > 0) {
+          setItems((prev) => {
+            const existingIds = new Set(prev.map((p) => p.id));
+            return [
+              ...prev,
+              ...seeded.filter((s) => !existingIds.has(s.id)),
+            ].slice(0, 12);
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.role]);
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -60,8 +112,8 @@ export function NotificationBell() {
           setItems((prev) => [
             {
               id: `msg-${Date.now()}`,
-              title: "New encrypted message",
-              body: "A matched clinic or guide replied in your conversation.",
+              title: "New message",
+              body: "A matched clinic replied in your conversation.",
               href: "/matches",
               createdAt: new Date().toLocaleTimeString([], {
                 hour: "2-digit",
@@ -78,8 +130,8 @@ export function NotificationBell() {
           setItems((prev) => [
             {
               id: `offer-${Date.now()}`,
-              title: "Personalized plan & price revealed",
-              body: "A matched clinic completed your review and sent a confirmed plan.",
+              title: "Treatment plan ready",
+              body: "A matched clinic sent your consultation plan and price.",
               href: "/matches",
               createdAt: new Date().toLocaleTimeString([], {
                 hour: "2-digit",
@@ -138,7 +190,7 @@ export function NotificationBell() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.97 }}
             transition={{ duration: 0.18 }}
-            className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl border border-[#1D3B2F]/15 bg-[#FFFDF8] shadow-[0_20px_50px_-15px_rgba(29,59,47,0.28)] overflow-hidden z-50"
+            className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl border border-[#1D3B2F]/14 bg-[#FFFDF8] shadow-lg overflow-hidden z-50"
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#1D3B2F]/10 bg-[#F3ECE1]/55">
               <span className="text-[13px] font-bold text-[#1D3B2F]">

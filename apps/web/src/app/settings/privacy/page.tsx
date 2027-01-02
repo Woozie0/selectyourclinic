@@ -276,24 +276,37 @@ function PrivacyWorkspace() {
                 />
               </div>
 
-              <label className="flex items-start gap-3 rounded-2xl bg-[#F3ECE1] p-3.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={emailNotificationsOptIn}
-                  disabled={!email.trim()}
-                  onChange={(e) => setEmailNotificationsOptIn(e.target.checked)}
-                  className="mt-1 h-5 w-5 accent-[#1D3B2F] shrink-0"
-                />
-                <span className="text-[14px] text-[#1D3B2F]">
-                  <strong className="block">
-                    Receive email notifications
-                  </strong>
-                  <span className="text-[#3F594E]">
-                    New proposals from matched clinics and case updates
-                    (toggle off anytime in one click).
+              <div className="flex items-center justify-between gap-4 rounded-2xl bg-[#F3ECE1]/80 px-4 py-3.5">
+                <div className="text-[14px] text-[#1D3B2F]">
+                  <strong className="block">Receive email notifications</strong>
+                  <span className="text-[13px] text-[#3F594E]">
+                    New proposals from matched clinics and case updates.
                   </span>
-                </span>
-              </label>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={emailNotificationsOptIn}
+                  aria-label="Receive email notifications"
+                  disabled={!email.trim()}
+                  onClick={() => setEmailNotificationsOptIn((v) => !v)}
+                  className={[
+                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+                    emailNotificationsOptIn
+                      ? "bg-[#1D3B2F]"
+                      : "bg-[#1D3B2F]/22",
+                  ].join(" ")}
+                >
+                  <span
+                    className={[
+                      "inline-block h-4 w-4 transform rounded-full bg-[#FFFDF8] shadow-xs transition-transform duration-200",
+                      emailNotificationsOptIn
+                        ? "translate-x-6"
+                        : "translate-x-1",
+                    ].join(" ")}
+                  />
+                </button>
+              </div>
 
               <Button
                 type="submit"
@@ -398,7 +411,7 @@ function PrivacyWorkspace() {
           <Shield className="h-5 w-5 text-[#8C2D19] shrink-0 mt-1" />
           <div className="space-y-1">
             <h2 className="text-[18px] font-semibold text-[#1D3B2F]">
-              Delete account &amp; medical records
+              Permanently delete account &amp; records
             </h2>
             <p className="text-[14px] text-[#3F594E]">
               Permanently destroys your personal encryption key, revokes all
