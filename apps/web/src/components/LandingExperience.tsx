@@ -712,14 +712,19 @@ export function LandingExperience({
                     allowModeSwitch
                     submitRegisterLabel="Create my free access"
                     submitLoginLabel="Sign in"
+                    googleNextPath="/onboarding"
                     onSuccess={(signedIn, mode) => {
                       pushToast(
                         mode === "register"
-                          ? "Your encrypted space is ready."
+                          ? "Your encrypted space is ready. Let's start with your case."
                           : "Welcome back.",
                         "success",
                       );
-                      router.push(getDefaultHomeForUser(signedIn));
+                      const dest =
+                        mode === "register" && signedIn.role === "PATIENT"
+                          ? "/onboarding"
+                          : getDefaultHomeForUser(signedIn);
+                      router.push(dest);
                     }}
                   />
                 </div>

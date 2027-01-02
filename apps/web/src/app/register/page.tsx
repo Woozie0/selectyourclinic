@@ -11,7 +11,7 @@ import { Card, useToast } from "@/design-system";
 function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") ?? "/discover";
+  const nextPath = searchParams.get("next") ?? "/onboarding";
   const { pushToast } = useToast();
 
   return (
