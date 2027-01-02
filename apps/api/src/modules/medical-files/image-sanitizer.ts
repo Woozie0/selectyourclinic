@@ -1,6 +1,10 @@
 import sharp from "sharp";
 import { UnprocessableEntityError } from "../../security/errors.js";
 
+// Keep libvips memory bounded on constrained containers across multi-photo uploads
+sharp.cache(false);
+sharp.concurrency(1);
+
 export type AllowedMedicalMime =
   | "image/jpeg"
   | "image/png"

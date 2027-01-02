@@ -17,6 +17,7 @@ import {
   Lock,
   MapPin,
   RotateCcw,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -680,6 +681,18 @@ function DiscoverWorkspace() {
             </Button>
           )}
         </div>
+      </div>
+
+      <div className="flex items-start gap-2.5 rounded-2xl border border-[#1D3B2F]/12 bg-[#FFFDF8] px-4 py-3 text-[13.5px] leading-relaxed text-[#3F594E]">
+        <ShieldCheck
+          className="h-4 w-4 shrink-0 mt-0.5 text-[#1D3B2F]"
+          aria-hidden="true"
+        />
+        <p>
+          We do not share your name, email, or personal details with any clinic
+          until you approve the match and choose that clinic. Until then,
+          clinics only see your case number.
+        </p>
       </div>
 
       {/* Dual-Layout Split Stage */}

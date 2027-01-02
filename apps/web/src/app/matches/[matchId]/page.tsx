@@ -414,18 +414,29 @@ function MatchChatWorkspace() {
         onClose={() => setCameraOpen(false)}
         shareWithConsultant={false}
         onPhotosUploaded={async (photos) => {
+          let sentCount = 0;
           for (const p of photos) {
-            await postMatchMessage({
-              body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
-              attachedMedicalFileId: p.fileId,
-            });
+            try {
+              await postMatchMessage({
+                body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
+                attachedMedicalFileId: p.fileId,
+              });
+              sentCount += 1;
+            } catch (err) {
+              pushToast(
+                `${getDentalAngleLabel(p.angle)}: ${err instanceof ApiError ? err.detail : "Could not attach to chat."}`,
+                "error",
+              );
+            }
           }
-          pushToast(
-            photos.length > 1
-              ? `${photos.length} photos sent to the clinic.`
-              : "Photo sent to the clinic.",
-            "success",
-          );
+          if (sentCount > 0) {
+            pushToast(
+              sentCount > 1
+                ? `${sentCount} photos sent to the clinic.`
+                : "Photo sent to the clinic.",
+              "success",
+            );
+          }
         }}
       />
     </div>

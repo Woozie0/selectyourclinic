@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
-import { Button } from "@/design-system";
+import { Button, Modal } from "@/design-system";
 import { ApiError, type AuthUserSummary } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { PhoneCountryInput, isValidE164 } from "./PhoneCountryInput";
@@ -70,6 +69,7 @@ export function PatientAuthForm({
   const [is18OrOver, setIs18OrOver] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [updatesOptIn, setUpdatesOptIn] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
 
   // Login field (unified phone or email)
   const [identifier, setIdentifier] = useState("");
@@ -184,6 +184,7 @@ export function PatientAuthForm({
   }
 
   return (
+    <>
     <form onSubmit={handleSubmit} noValidate className="space-y-4">
       <button
         type="button"
@@ -244,6 +245,7 @@ export function PatientAuthForm({
               </label>
               <input
                 id="syc-reg-first"
+                name="firstName"
                 type="text"
                 autoComplete="given-name"
                 value={firstName}
@@ -276,6 +278,7 @@ export function PatientAuthForm({
               </label>
               <input
                 id="syc-reg-last"
+                name="lastName"
                 type="text"
                 autoComplete="family-name"
                 value={lastName}
@@ -333,8 +336,10 @@ export function PatientAuthForm({
           </label>
           <input
             id="syc-login-identifier"
-            type="text"
-            autoComplete="username"
+            name="email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
             value={identifier}
             onChange={(e) => {
               setIdentifier(e.target.value);
@@ -379,6 +384,7 @@ export function PatientAuthForm({
         <div className="relative">
           <input
             id="syc-auth-password"
+            name="password"
             type={showPassword ? "text" : "password"}
             autoComplete={
               mode === "register" ? "new-password" : "current-password"
@@ -460,15 +466,17 @@ export function PatientAuthForm({
                 for me, and can share my photos, X-rays, scans and medical
                 details (never my contact details) with the clinics it suggests,
                 as set out in the{" "}
-                <Link
-                  href="/privacy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-block rounded bg-[#F5DDD1] px-1.5 py-0.5 font-semibold text-[#8C3B1E] hover:bg-[#EECBB9] transition-colors"
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPrivacyModalOpen(true);
+                  }}
+                  className="inline-block rounded bg-[#F5DDD1] px-1.5 py-0.5 font-semibold text-[#8C3B1E] hover:bg-[#EECBB9] transition-colors cursor-pointer"
                 >
                   privacy policy
-                </Link>
+                </button>
                 .
               </span>
             </label>
@@ -519,5 +527,126 @@ export function PatientAuthForm({
         )}
       </div>
     </form>
+
+    <Modal
+      open={privacyModalOpen}
+      onClose={() => setPrivacyModalOpen(false)}
+      title="Privacy Policy"
+    >
+      <div className="space-y-4">
+        <div className="max-h-[60dvh] overflow-y-auto pr-1 space-y-4 text-[14px] leading-relaxed text-[#3F594E]">
+          <p className="text-[12px] font-semibold uppercase tracking-wider text-[#A4522C]">
+            Policy Version 2026-01 · GDPR Art. 9 &amp; KVKK
+          </p>
+
+          <section className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#1D3B2F]">
+              1. Who we are &amp; what this policy covers
+            </h3>
+            <p>
+              SelectYourClinic operates a patient-first dental clinic matching
+              platform at <strong>selectyourclinic.com</strong>. We process
+              health-related information strictly under{" "}
+              <strong>GDPR Article 9 (explicit consent)</strong> and applicable
+              cross-border medical data transfer safeguards (including{" "}
+              <strong>KVKK</strong> for audited partner clinics in Turkey).
+            </p>
+          </section>
+
+          <section className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#1D3B2F]">
+              2. Information you choose to share
+            </h3>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>
+                <strong>Account details:</strong> First name, last name, phone
+                number (or verified Google email), and optional email address.
+                You must be <strong>18 or over</strong> to create an account.
+              </li>
+              <li>
+                <strong>Clinical preferences &amp; answers:</strong> Treatment
+                goals, preferred languages, stay length, and aftercare needs.
+              </li>
+              <li>
+                <strong>Optional medical files:</strong> Dental photos,
+                panoramic X-rays, scans, or scan links you voluntarily upload.
+                Every uploaded image is automatically re-encoded on our server
+                to strip <strong>100% of EXIF/GPS metadata</strong> before
+                storage.
+              </li>
+            </ul>
+          </section>
+
+          <section className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#1D3B2F]">
+              3. How clinics receive your information
+            </h3>
+            <p>
+              We do not share your name, email, or personal details with any
+              clinic until you approve the match and choose that clinic. Until
+              then, clinics only see your anonymous case number and the clinical
+              details you choose to share.
+            </p>
+          </section>
+
+          <section className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#1D3B2F]">
+              4. Encryption, isolation &amp; retention
+            </h3>
+            <p>
+              Your identity fields, medical notes, and messages are encrypted
+              using <strong>AES-256-GCM envelope encryption</strong> with a
+              unique Data Encryption Key (DEK) per patient. Medical files are
+              stored in a private, isolated object vault accessible only via
+              60-second signed links. Clinics are strictly isolated by database
+              Row-Level Security (RLS).
+            </p>
+          </section>
+
+          <section className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#1D3B2F]">
+              5. Your rights (Access, Revocation &amp; Instant Erasure)
+            </h3>
+            <p>
+              Inside <strong>Privacy &amp; Profile</strong>, you can revoke any
+              clinic&apos;s access to your medical files in one click, change
+              your update preferences, or permanently erase your account via
+              cryptographic erasure (crypto-shredding). Contact{" "}
+              <a
+                href="mailto:info@selectyourclinic.com"
+                className="font-semibold text-[#A4522C] underline underline-offset-4"
+              >
+                info@selectyourclinic.com
+              </a>{" "}
+              for any privacy inquiry.
+            </p>
+          </section>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-[#1D3B2F]/12">
+          <Button
+            type="button"
+            fullWidth
+            size="md"
+            onClick={() => {
+              setPrivacyAccepted(true);
+              clearFieldError("privacyAccepted");
+              setPrivacyModalOpen(false);
+            }}
+          >
+            Accept &amp; continue
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => setPrivacyModalOpen(false)}
+          >
+            Close
+          </Button>
+        </div>
+      </div>
+    </Modal>
+    </>
   );
 }

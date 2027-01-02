@@ -95,7 +95,7 @@ const EnvSchema = z.object({
   CONCIERGE_LLM_MODEL: z.string().optional().default(""),
   CONCIERGE_LLM_API_KEY: z.string().optional().default(""),
   CONCIERGE_LLM_TIMEOUT_MS: z.coerce.number().int().min(500).max(15000).default(3800),
-  TEST_CONSULTANT_PHONE: z.string().optional().default("+905519954439"),
+  TEST_CONSULTANT_PHONE: z.string().optional().default("+905061763118"),
   TEST_CONSULTANT_NAME: z
     .string()
     .optional()

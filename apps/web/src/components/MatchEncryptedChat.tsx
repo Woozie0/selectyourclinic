@@ -285,19 +285,28 @@ export function MatchEncryptedChat({
           shareWithConsultant={false}
           onPhotosUploaded={async (photos) => {
             for (const p of photos) {
-              const created = await apiRequest<EncryptedChatMessage>(
-                `/api/v1/matches/${matchId}/messages`,
-                {
-                  method: "POST",
-                  body: {
-                    body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
-                    attachedMedicalFileId: p.fileId,
+              try {
+                const created = await apiRequest<EncryptedChatMessage>(
+                  `/api/v1/matches/${matchId}/messages`,
+                  {
+                    method: "POST",
+                    body: {
+                      body: `Shared photo: ${getDentalAngleLabel(p.angle)}`,
+                      attachedMedicalFileId: p.fileId,
+                    },
                   },
-                },
-              );
-              setMessages((prev) =>
-                prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-              );
+                );
+                setMessages((prev) =>
+                  prev.some((m) => m.id === created.id)
+                    ? prev
+                    : [...prev, created],
+                );
+              } catch (err) {
+                pushToast(
+                  `${getDentalAngleLabel(p.angle)}: ${err instanceof ApiError ? err.detail : "Could not attach to chat."}`,
+                  "error",
+                );
+              }
             }
           }}
         />

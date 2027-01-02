@@ -311,7 +311,7 @@ async function seedProductionCatalog(appPool: Pool): Promise<void> {
     const pepper = process.env.SYC_BLIND_INDEX_PEPPER_HEX;
     if (pepper && /^[0-9a-fA-F]{64}$/.test(pepper)) {
       const consultantPhone =
-        process.env.TEST_CONSULTANT_PHONE?.trim() || "+905519954439";
+        process.env.TEST_CONSULTANT_PHONE?.trim() || "+905061763118";
       const consultantName =
         process.env.TEST_CONSULTANT_NAME?.trim() ||
         "SelectYourClinic Dental Consultant";

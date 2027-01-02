@@ -113,8 +113,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       lastName: input.lastName.trim(),
       phone: input.phone.trim(),
       password: input.password,
-      preferredLocale: input.preferredLocale ?? "fr",
-      countryCode: input.countryCode ?? "FR",
+      preferredLocale: input.preferredLocale ?? "en",
+      countryCode: input.countryCode ?? "GB",
+      ageConfirmed18Plus: input.ageConfirmed18Plus ?? true,
+      privacyConsentAccepted: input.privacyConsentAccepted ?? true,
+      marketingOptIn: input.marketingOptIn ?? false,
     };
     if (input.email && input.email.trim()) {
       payload.email = input.email.trim();

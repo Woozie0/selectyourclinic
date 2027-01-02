@@ -387,7 +387,7 @@ export function AdminGuidesPanel() {
               <input
                 value={gPhone}
                 onChange={(e) => setGPhone(e.target.value)}
-                placeholder="+905519954439"
+                placeholder="+905061763118"
                 className="w-full min-h-[42px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3 text-[14px]"
               />
             </div>
@@ -398,7 +398,7 @@ export function AdminGuidesPanel() {
               <input
                 value={gWhatsapp}
                 onChange={(e) => setGWhatsapp(e.target.value)}
-                placeholder="+905519954439"
+                placeholder="+905061763118"
                 className="w-full min-h-[42px] rounded-xl border border-[#1D3B2F]/22 bg-[#FFFDF8] px-3 text-[14px]"
               />
             </div>

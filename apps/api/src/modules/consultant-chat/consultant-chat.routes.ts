@@ -44,6 +44,19 @@ const SharedDentalFileSchema = z.object({
   createdAt: z.string(),
 });
 
+const LEGACY_CONSULTANT_PHONE = "+905519954439";
+
+function resolveConsultantPhone(
+  stored: string | null | undefined,
+  env: AppEnv,
+): string {
+  const trimmed = stored?.trim();
+  if (!trimmed || trimmed === LEGACY_CONSULTANT_PHONE) {
+    return env.TEST_CONSULTANT_PHONE;
+  }
+  return trimmed;
+}
+
 function formatWhatsappDigits(phoneE164: string): string {
   return phoneE164.replace(/[^0-9]/g, "");
 }
@@ -103,8 +116,8 @@ async function ensureActiveConsultantAssignment(
 
       if (existing.length > 0) {
         const row = existing[0]!;
-        const phone = row.phoneE164 || env.TEST_CONSULTANT_PHONE;
-        const whatsapp = row.whatsappE164 || phone;
+        const phone = resolveConsultantPhone(row.phoneE164, env);
+        const whatsapp = resolveConsultantPhone(row.whatsappE164 ?? phone, env);
         return {
           patientId: patientProfile.id,
           assignmentId: row.assignmentId,
@@ -152,8 +165,11 @@ async function ensureActiveConsultantAssignment(
         metadata: { guideId: activeGuide.id },
       });
 
-      const phone = activeGuide.phoneE164 || env.TEST_CONSULTANT_PHONE;
-      const whatsapp = activeGuide.whatsappE164 || phone;
+      const phone = resolveConsultantPhone(activeGuide.phoneE164, env);
+      const whatsapp = resolveConsultantPhone(
+        activeGuide.whatsappE164 ?? phone,
+        env,
+      );
       return {
         patientId: patientProfile.id,
         assignmentId: created!.id,

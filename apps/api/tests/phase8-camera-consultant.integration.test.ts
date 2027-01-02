@@ -133,8 +133,8 @@ describe("Phase 8 — Guided Dental Camera (6-Angle Vault) & Live Encrypted Cons
       sharedDentalFiles: unknown[];
     }>();
     expect(thread.anonymizedCaseCode).toMatch(/^SYC-[A-F0-9]{6}$/);
-    expect(thread.consultant.phoneE164).toBe("+905519954439");
-    expect(thread.consultant.whatsappDigits).toBe("905519954439");
+    expect(thread.consultant.phoneE164).toBe("+905061763118");
+    expect(thread.consultant.whatsappDigits).toBe("905061763118");
     expect(thread.sharedDentalFiles).toHaveLength(0);
 
     // 4. Consultant logs in + completes mandatory 2FA TOTP

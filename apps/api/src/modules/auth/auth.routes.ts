@@ -141,6 +141,14 @@ function setRefreshCookie(
     path: cfg.path,
     maxAge: REFRESH_TTL_SECONDS,
   });
+  // Non-HttpOnly hint cookie so AuthProvider hydrates immediately after OAuth redirects
+  reply.setCookie("syc_has_session", "1", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: cfg.secure,
+    path: "/",
+    maxAge: REFRESH_TTL_SECONDS,
+  });
 }
 
 function clearRefreshCookie(
@@ -155,6 +163,12 @@ function clearRefreshCookie(
     sameSite: "strict",
     secure: cfg.secure,
     path: cfg.path,
+  });
+  reply.clearCookie("syc_has_session", {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: cfg.secure,
+    path: "/",
   });
 }
 
@@ -1681,7 +1695,12 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           const isConfiguredAdminEmail =
             deps.env.ADMIN_EMAILS.includes(emailNormalized);
 
-          // 3. Find existing user by email blind index, or provision a new user
+          // 3. Find existing user by email blind index, or link to active phone-registered session, or provision a new user
+          const activeRefreshToken = req.cookies[cookieCfg.name];
+          const activeRefreshHash = activeRefreshToken
+            ? sha256Hex(activeRefreshToken)
+            : null;
+
           let user = await withDbContext(
             {
               userId: "00000000-0000-0000-0000-000000000000",
@@ -1693,18 +1712,76 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                 .from(users)
                 .where(eq(users.emailBlindIdx, emailBlindIdx))
                 .limit(1);
-              if (
-                found &&
-                isConfiguredAdminEmail &&
-                found.role !== "PLATFORM_ADMIN"
-              ) {
-                await tx
-                  .update(users)
-                  .set({ role: "PLATFORM_ADMIN", updatedAt: new Date() })
-                  .where(eq(users.id, found.id));
-                return { ...found, role: "PLATFORM_ADMIN" as const };
+              if (found) {
+                if (
+                  isConfiguredAdminEmail &&
+                  found.role !== "PLATFORM_ADMIN"
+                ) {
+                  await tx
+                    .update(users)
+                    .set({ role: "PLATFORM_ADMIN", updatedAt: new Date() })
+                    .where(eq(users.id, found.id));
+                  return { ...found, role: "PLATFORM_ADMIN" as const };
+                }
+                return found;
               }
-              return found ?? null;
+
+              // If the user is already signed in with a phone-only account, link this Google email to their existing record
+              if (activeRefreshHash) {
+                const [activeSess] = await tx
+                  .select({
+                    userId: userSessions.userId,
+                    revokedAt: userSessions.revokedAt,
+                    expiresAt: userSessions.expiresAt,
+                  })
+                  .from(userSessions)
+                  .where(eq(userSessions.refreshTokenHash, activeRefreshHash))
+                  .limit(1);
+
+                if (
+                  activeSess &&
+                  activeSess.revokedAt === null &&
+                  activeSess.expiresAt.getTime() > Date.now()
+                ) {
+                  const [currentUser] = await tx
+                    .select()
+                    .from(users)
+                    .where(eq(users.id, activeSess.userId))
+                    .limit(1);
+
+                  if (
+                    currentUser &&
+                    currentUser.isActive &&
+                    currentUser.emailNormalized === null
+                  ) {
+                    const nextRole: UserRole = isConfiguredAdminEmail
+                      ? "PLATFORM_ADMIN"
+                      : currentUser.role;
+                    const [linked] = await tx
+                      .update(users)
+                      .set({
+                        emailNormalized,
+                        emailBlindIdx,
+                        role: nextRole,
+                        updatedAt: new Date(),
+                      })
+                      .where(eq(users.id, currentUser.id))
+                      .returning();
+
+                    await tx
+                      .update(patientProfiles)
+                      .set({
+                        emailPromptDismissedAt: new Date(),
+                        updatedAt: new Date(),
+                      })
+                      .where(eq(patientProfiles.userId, currentUser.id));
+
+                    return linked ?? null;
+                  }
+                }
+              }
+
+              return null;
             },
           );
 
@@ -1773,6 +1850,18 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
                     newPatientProfileId,
                     wrapped,
                   );
+
+                  await writeAuditLog(tx, {
+                    actorUserId: newUserId,
+                    actorRole: "PATIENT",
+                    action: "PATIENT_REGISTERED",
+                    resourceType: "patient_profile",
+                    resourceId: newPatientProfileId,
+                    metadata: {
+                      provider: "google",
+                      hasEmail: true,
+                    },
+                  });
                 }
 
                 return u!;
