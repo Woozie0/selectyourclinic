@@ -14,13 +14,13 @@ function RegisterForm() {
   const { pushToast } = useToast();
 
   return (
-    <div className="mx-auto max-w-lg px-4 py-5 md:py-8">
-      <Card surface="warm-white" className="p-5 md:p-7 space-y-4">
-        <div className="space-y-1">
-          <h1 className="text-[24px] md:text-[28px] font-semibold leading-tight text-[#1D3B2F]">
+    <div className="mx-auto max-w-lg px-4 py-4 md:py-8">
+      <Card surface="warm-white" className="p-4 sm:p-5 md:p-7 space-y-3">
+        <div className="space-y-0.5">
+          <h1 className="text-[22px] md:text-[28px] font-semibold leading-tight text-[#1D3B2F]">
             Create your free patient account
           </h1>
-          <p className="text-[14.5px] text-[#3F594E]">
+          <p className="text-[14px] text-[#3F594E]">
             Free for patients. Your encrypted space takes 15 seconds to set up.
           </p>
         </div>

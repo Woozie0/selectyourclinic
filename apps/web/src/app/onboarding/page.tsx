@@ -1176,7 +1176,7 @@ function CaseFirstMatchingFlow() {
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label
                 htmlFor="onb-locale"
                 className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#1D3B2F]"
@@ -1184,7 +1184,7 @@ function CaseFirstMatchingFlow() {
                 <Globe className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
                 Preferred care language
               </label>
-              <div className="relative inline-flex items-center">
+              <div className="relative inline-flex w-fit items-center shrink-0">
                 <select
                   id="onb-locale"
                   value={preferredLocale}
@@ -1193,7 +1193,7 @@ function CaseFirstMatchingFlow() {
                       e.target.value as "en" | "fr" | "de" | "tr",
                     )
                   }
-                  className="appearance-none h-11 rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] pl-3.5 pr-9 text-[14px] font-medium text-[#1D3B2F] focus:outline-none focus:border-[#1D3B2F] cursor-pointer"
+                  className="appearance-none [-webkit-appearance:none] [-moz-appearance:none] bg-none h-9 py-0 pl-3 pr-8 leading-9 rounded-xl border border-[#1D3B2F]/25 bg-[#FFFDF8] text-[14px] font-medium text-[#1D3B2F] focus:outline-none focus:border-[#1D3B2F] cursor-pointer"
                 >
                   <option value="en">English</option>
                   <option value="fr">French</option>
@@ -1201,7 +1201,7 @@ function CaseFirstMatchingFlow() {
                   <option value="tr">Turkish</option>
                 </select>
                 <ChevronDown
-                  className="pointer-events-none absolute right-3 h-4 w-4 text-[#3F594E]"
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#3F594E]"
                   aria-hidden="true"
                 />
               </div>

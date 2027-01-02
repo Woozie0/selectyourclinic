@@ -702,7 +702,7 @@ export function LandingExperience({
                 <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#E89A73]">
                   Social
                 </p>
-                <div className="flex items-center gap-5 overflow-x-auto whitespace-nowrap">
+                <div className="flex flex-nowrap items-center justify-start sm:justify-start gap-3 text-xs sm:gap-5 sm:text-sm whitespace-nowrap">
                   {SOCIAL_LINKS.map((social) => (
                     <a
                       key={social.name}
