@@ -13,7 +13,7 @@ import {
   LogIn,
   ShieldCheck,
 } from "lucide-react";
-import { Button, ClinicLogo, useToast } from "@/design-system";
+import { Button, ClinicLogo, VideoPlayer, useToast } from "@/design-system";
 import { PatientAuthForm } from "@/components/PatientAuthForm";
 import { useAuth } from "@/lib/auth-context";
 import { getDefaultHomeForUser } from "@/lib/role-routing";
@@ -305,64 +305,36 @@ export function LandingExperience({
             </p>
           </div>
 
-          {/* Right Desktop Clinical Overview Panel (hidden on mobile to eliminate empty-frame void) */}
-          <div className="hidden lg:block lg:col-span-5">
-            <div className="rounded-3xl border border-[#1D3B2F]/14 bg-[#FFFDF8] p-7 space-y-6">
-              <div className="flex items-center justify-between border-b border-[#1D3B2F]/10 pb-4">
-                <div>
-                  <p className="text-[12px] font-semibold uppercase tracking-wider text-[#A4522C]">
-                    Patient Protocol
-                  </p>
-                  <p className="text-[17px] font-semibold text-[#1D3B2F]">
-                    Choice, made clear.
-                  </p>
+          {/* Right Framed 9:16 Product Video */}
+          <motion.div
+            initial={reduced ? false : { opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={
+              reduced ? { duration: 0 } : { ...SMOOTH_SPRING, delay: 0.14 }
+            }
+            className="lg:col-span-5 flex justify-center"
+          >
+            <div className="relative w-full max-w-[270px] sm:max-w-[300px]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-4 rounded-[3rem] bg-[#DDE6DB]/55 blur-2xl -z-10"
+              />
+              <motion.div
+                whileHover={reduced ? { y: 0 } : { y: -4 }}
+                transition={SNAPPY_SPRING}
+                className="relative rounded-[2.25rem] border-[6px] border-[#1D3B2F] bg-[#F3ECE1] shadow-[0_24px_60px_-20px_rgba(29,59,47,0.32)] overflow-hidden"
+              >
+                <div className="aspect-[9/16] w-full">
+                  <VideoPlayer
+                    mp4Src="/media/marketing-video.mp4"
+                    webmSrc="/media/marketing-video.webm"
+                    posterSrc="/media/marketing-video.poster.webp"
+                    ariaLabel="Select Your Clinic mobile preview"
+                  />
                 </div>
-                <span className="text-[12px] font-mono text-[#3F594E]">
-                  Case #SYC-4821
-                </span>
-              </div>
-
-              <div className="divide-y divide-[#1D3B2F]/10">
-                {[
-                  {
-                    label: "01. Private intake",
-                    detail: "6 guided dental photos + text or voice note",
-                  },
-                  {
-                    label: "02. Clinical match",
-                    detail: "Audited specialty, language & remote aftercare",
-                  },
-                  {
-                    label: "03. Approved plan",
-                    detail: "Treatment plan & price shared after consultation",
-                  },
-                ].map((row) => (
-                  <div
-                    key={row.label}
-                    className="py-3.5 first:pt-0 last:pb-0 flex items-start justify-between gap-4"
-                  >
-                    <span className="text-[13.5px] font-semibold text-[#1D3B2F] whitespace-nowrap">
-                      {row.label}
-                    </span>
-                    <span className="text-[13.5px] text-[#3F594E] text-right">
-                      {row.detail}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="border-t border-[#1D3B2F]/10 pt-4 flex items-center gap-2 text-[12.5px] text-[#3F594E]">
-                <ShieldCheck
-                  className="h-4 w-4 text-[#1D3B2F] shrink-0"
-                  aria-hidden="true"
-                />
-                <span>
-                  Personal contact details stay hidden until you approve a
-                  match.
-                </span>
-              </div>
+              </motion.div>
             </div>
-          </div>
+          </motion.div>
         </div>
       </section>
 
@@ -752,28 +724,41 @@ export function LandingExperience({
         </div>
       </footer>
 
-      {/* 8. DOCKED MOBILE BOTTOM BAR ONLY (Solid Ivory backdrop + 1px top border, never slices over content) */}
+      {/* 8. STICKY FLOATING CTA BUTTON — Appears once the user starts scrolling, hides when form or footer is in view */}
       <AnimatePresence>
         {hasScrolled && !formInView && !footerInView && (
           <motion.div
-            initial={reduced ? false : { opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 24 }}
+            initial={reduced ? false : { opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.96 }}
             transition={reduced ? { duration: 0 } : SNAPPY_SPRING}
-            className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#1D3B2F]/14 bg-[#F3ECE1]/95 backdrop-blur-sm px-4 py-3 safe-bottom-pad"
+            className="fixed bottom-4 inset-x-4 md:inset-x-auto md:right-6 md:bottom-6 z-40 safe-bottom-pad pointer-events-none flex justify-center md:justify-end"
           >
             {isAuthenticated ? (
-              <Link href="/discover" className="block w-full">
-                <Button fullWidth size="md">
-                  Open my space
-                  <ArrowRight className="h-4 w-4 inline ml-1.5" aria-hidden="true" />
-                </Button>
+              <Link
+                href="/discover"
+                className="pointer-events-auto inline-flex w-full sm:w-auto items-center justify-center gap-2.5 rounded-full bg-[#1D3B2F] px-6 py-3.5 text-[15px] font-semibold text-[#F3ECE1] shadow-[0_14px_34px_-8px_rgba(29,59,47,0.55)] ring-1 ring-[#F3ECE1]/20 hover:bg-[#152D23] transition-colors min-h-[50px]"
+              >
+                <span
+                  className="h-2 w-2 rounded-full bg-[#E89A73] motion-safe:animate-pulse"
+                  aria-hidden="true"
+                />
+                <span>Open my space</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
             ) : (
-              <Button fullWidth size="md" onClick={scrollToForm}>
-                Start your free case
-                <ArrowDown className="h-4 w-4 inline ml-1.5" aria-hidden="true" />
-              </Button>
+              <button
+                type="button"
+                onClick={scrollToForm}
+                className="pointer-events-auto inline-flex w-full sm:w-auto items-center justify-center gap-2.5 rounded-full bg-[#1D3B2F] px-6 py-3.5 text-[15px] font-semibold text-[#F3ECE1] shadow-[0_14px_34px_-8px_rgba(29,59,47,0.55)] ring-1 ring-[#F3ECE1]/20 hover:bg-[#152D23] active:scale-[0.98] transition-all cursor-pointer min-h-[50px]"
+              >
+                <span
+                  className="h-2 w-2 rounded-full bg-[#E89A73] motion-safe:animate-pulse"
+                  aria-hidden="true"
+                />
+                <span>Start your free case</span>
+                <ArrowDown className="h-4 w-4" aria-hidden="true" />
+              </button>
             )}
           </motion.div>
         )}
