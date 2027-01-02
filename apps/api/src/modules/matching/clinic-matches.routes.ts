@@ -17,6 +17,7 @@ import {
   patientConsents,
   patientProfiles,
   qualificationSubmissions,
+  users,
 } from "../../db/schema.js";
 import type { PatientEnvelopeCrypto } from "../../security/crypto/index.js";
 import {
@@ -97,12 +98,15 @@ export function createClinicMatchesRoutes(deps: {
           },
           async (tx) => {
             const matchRows = await tx
-              .select()
+              .select({ match: matches })
               .from(matches)
+              .innerJoin(patientProfiles, eq(matches.patientId, patientProfiles.id))
+              .innerJoin(users, eq(patientProfiles.userId, users.id))
+              .where(eq(users.isTestAccount, false))
               .orderBy(desc(matches.updatedAt));
 
             const out = [];
-            for (const m of matchRows) {
+            for (const { match: m } of matchRows) {
               const activeConsents = await tx
                 .select({ id: patientConsents.id })
                 .from(patientConsents)

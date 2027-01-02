@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
+import { AdminTestModeBar } from "@/components/AdminTestModeBar";
 import { CookieConsentBanner } from "@/components/CookieConsentBanner";
 import { EmailOptInModal } from "@/components/EmailOptInModal";
 import { PwaInstallPrompt } from "@/components/PwaInstallPrompt";
@@ -160,6 +161,7 @@ export default async function RootLayout({
         />
         <AuthProvider>
           <ToastProvider>
+            <AdminTestModeBar />
             {children}
             <EmailOptInModal />
             <CookieConsentBanner />

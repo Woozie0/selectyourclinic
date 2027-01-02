@@ -200,6 +200,8 @@ const AuthUserSummarySchema = z.object({
   phone: z.string().nullable(),
   emailNotificationsOptIn: z.boolean(),
   shouldPromptForEmail: z.boolean(),
+  isAdminPreview: z.boolean().default(false),
+  caseReference: z.string().nullable().default(null),
 });
 
 async function resolveAccountIdentitySummary(
@@ -207,6 +209,7 @@ async function resolveAccountIdentitySummary(
   role: UserRole,
   emailNormalized: string | null,
   envelopeCrypto: PatientEnvelopeCrypto,
+  isTestAccount = false,
 ): Promise<{
   email: string | null;
   firstName: string | null;
@@ -214,6 +217,7 @@ async function resolveAccountIdentitySummary(
   phone: string | null;
   emailNotificationsOptIn: boolean;
   shouldPromptForEmail: boolean;
+  caseReference: string | null;
 }> {
   if (role !== "PATIENT") {
     return {
@@ -223,6 +227,7 @@ async function resolveAccountIdentitySummary(
       phone: null,
       emailNotificationsOptIn: false,
       shouldPromptForEmail: false,
+      caseReference: null,
     };
   }
 
@@ -241,6 +246,7 @@ async function resolveAccountIdentitySummary(
         phone: null,
         emailNotificationsOptIn: false,
         shouldPromptForEmail: false,
+        caseReference: null,
       };
     }
 
@@ -258,6 +264,9 @@ async function resolveAccountIdentitySummary(
       }
     }
 
+    const prefix = isTestAccount ? "SYCT" : "SYC";
+    const caseReference = `${prefix}-${profile.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+
     return {
       email: emailNormalized,
       firstName,
@@ -265,7 +274,10 @@ async function resolveAccountIdentitySummary(
       phone,
       emailNotificationsOptIn: profile.emailNotificationsOptIn,
       shouldPromptForEmail:
-        emailNormalized === null && profile.emailPromptDismissedAt === null,
+        !isTestAccount &&
+        emailNormalized === null &&
+        profile.emailPromptDismissedAt === null,
+      caseReference,
     };
   });
 }
@@ -518,6 +530,11 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             emailNotificationsOptIn: false,
             shouldPromptForEmail:
               assignedRole === "PATIENT" && emailNormalized === null,
+            isAdminPreview: false,
+            caseReference:
+              assignedRole === "PATIENT"
+                ? `SYC-${patientProfileId.replace(/-/g, "").slice(0, 6).toUpperCase()}`
+                : null,
           },
         });
       },
@@ -745,6 +762,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           lookup.user.role,
           lookup.user.emailNormalized,
           deps.envelopeCrypto,
+          lookup.user.isTestAccount,
         );
 
         const mfaRequired = PRIVILEGED_ROLES.has(lookup.user.role);
@@ -767,6 +785,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             mfaRequired,
             mfaEnrolled: lookup.mfaEnrolled,
             mfaVerified: false,
+            isAdminPreview: false,
             ...identitySummary,
           },
         });
@@ -886,14 +905,18 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               .where(eq(userTotpSecrets.userId, user.id))
               .limit(1);
 
-            // Rotate atomically
+            // Rotate atomically (preserving impersonatedByAdminId for Test Mode sessions)
+            const ttlMs = session.impersonatedByAdminId
+              ? 2 * 3600 * 1000
+              : REFRESH_TTL_SECONDS * 1000;
             await tx.insert(userSessions).values({
               id: newSessionId,
               userId: user.id,
               refreshTokenHash: newRefreshHash,
               familyId: session.familyId,
               mfaVerified: session.mfaVerified,
-              expiresAt: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
+              impersonatedByAdminId: session.impersonatedByAdminId ?? null,
+              expiresAt: new Date(Date.now() + ttlMs),
             });
 
             await tx
@@ -909,6 +932,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               user,
               clinicId,
               mfaVerified: session.mfaVerified,
+              impersonatedByAdminId: session.impersonatedByAdminId ?? null,
               mfaEnrolled: Boolean(totp?.isEnabled && totp?.isVerified),
               oldSessionId: session.id,
             };
@@ -939,6 +963,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           outcome.user.role,
           outcome.user.emailNormalized,
           deps.envelopeCrypto,
+          outcome.user.isTestAccount,
         );
 
         const accessToken = await deps.jwtService.signAccessToken({
@@ -947,6 +972,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           cid: outcome.clinicId,
           mfa: outcome.mfaVerified,
           sid: newSessionId,
+          imp: outcome.impersonatedByAdminId,
         });
 
         setRefreshCookie(reply, deps.env, newRawRefreshToken);
@@ -960,6 +986,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
             mfaRequired: PRIVILEGED_ROLES.has(outcome.user.role),
             mfaEnrolled: outcome.mfaEnrolled,
             mfaVerified: outcome.mfaVerified,
+            isAdminPreview: Boolean(outcome.impersonatedByAdminId),
             ...refreshedIdentitySummary,
           },
         });
@@ -1051,38 +1078,44 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
       },
       async (request) => {
         const actor = request.actor!;
-        const { mfaEnrolled, emailNormalized } = await withDbContext(
-          {
-            userId: "00000000-0000-0000-0000-000000000000",
-            role: "PLATFORM_ADMIN",
-          },
-          async (tx) => {
-            const [user] = await tx
-              .select({ emailNormalized: users.emailNormalized })
-              .from(users)
-              .where(eq(users.id, actor.userId))
-              .limit(1);
+        const { mfaEnrolled, emailNormalized, isTestAccount } =
+          await withDbContext(
+            {
+              userId: "00000000-0000-0000-0000-000000000000",
+              role: "PLATFORM_ADMIN",
+            },
+            async (tx) => {
+              const [user] = await tx
+                .select({
+                  emailNormalized: users.emailNormalized,
+                  isTestAccount: users.isTestAccount,
+                })
+                .from(users)
+                .where(eq(users.id, actor.userId))
+                .limit(1);
 
-            const [totp] = await tx
-              .select({
-                isEnabled: userTotpSecrets.isEnabled,
-                isVerified: userTotpSecrets.isVerified,
-              })
-              .from(userTotpSecrets)
-              .where(eq(userTotpSecrets.userId, actor.userId))
-              .limit(1);
-            return {
-              mfaEnrolled: Boolean(totp?.isEnabled && totp?.isVerified),
-              emailNormalized: user?.emailNormalized ?? null,
-            };
-          },
-        );
+              const [totp] = await tx
+                .select({
+                  isEnabled: userTotpSecrets.isEnabled,
+                  isVerified: userTotpSecrets.isVerified,
+                })
+                .from(userTotpSecrets)
+                .where(eq(userTotpSecrets.userId, actor.userId))
+                .limit(1);
+              return {
+                mfaEnrolled: Boolean(totp?.isEnabled && totp?.isVerified),
+                emailNormalized: user?.emailNormalized ?? null,
+                isTestAccount: Boolean(user?.isTestAccount),
+              };
+            },
+          );
 
         const identitySummary = await resolveAccountIdentitySummary(
           actor.userId,
           actor.role,
           emailNormalized,
           deps.envelopeCrypto,
+          isTestAccount,
         );
 
         return {
@@ -1092,6 +1125,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
           mfaRequired: PRIVILEGED_ROLES.has(actor.role),
           mfaEnrolled,
           mfaVerified: actor.mfa,
+          isAdminPreview: Boolean(actor.impersonatedByAdminId),
           ...identitySummary,
         };
       },

@@ -75,29 +75,68 @@ export function createAdminRoutes(
               bookedRow,
               sessionsRow,
             ] = await Promise.all([
-              tx.select({ cnt: count() }).from(users),
               tx
                 .select({ cnt: count() })
                 .from(users)
-                .where(eq(users.role, "PATIENT")),
+                .where(eq(users.isTestAccount, false)),
+              tx
+                .select({ cnt: count() })
+                .from(users)
+                .where(
+                  and(eq(users.role, "PATIENT"), eq(users.isTestAccount, false)),
+                ),
               tx.select({ cnt: count() }).from(clinics),
               tx
                 .select({ cnt: count() })
                 .from(clinics)
                 .where(eq(clinics.verificationStatus, "VERIFIED")),
-              tx.select({ cnt: count() }).from(matches),
               tx
                 .select({ cnt: count() })
                 .from(matches)
-                .where(eq(matches.state, "OFFER_SENT")),
+                .innerJoin(
+                  patientProfiles,
+                  eq(matches.patientId, patientProfiles.id),
+                )
+                .innerJoin(users, eq(patientProfiles.userId, users.id))
+                .where(eq(users.isTestAccount, false)),
               tx
                 .select({ cnt: count() })
                 .from(matches)
-                .where(eq(matches.state, "CONSULTATION_BOOKED")),
+                .innerJoin(
+                  patientProfiles,
+                  eq(matches.patientId, patientProfiles.id),
+                )
+                .innerJoin(users, eq(patientProfiles.userId, users.id))
+                .where(
+                  and(
+                    eq(matches.state, "OFFER_SENT"),
+                    eq(users.isTestAccount, false),
+                  ),
+                ),
+              tx
+                .select({ cnt: count() })
+                .from(matches)
+                .innerJoin(
+                  patientProfiles,
+                  eq(matches.patientId, patientProfiles.id),
+                )
+                .innerJoin(users, eq(patientProfiles.userId, users.id))
+                .where(
+                  and(
+                    eq(matches.state, "CONSULTATION_BOOKED"),
+                    eq(users.isTestAccount, false),
+                  ),
+                ),
               tx
                 .select({ cnt: count() })
                 .from(userSessions)
-                .where(gte(userSessions.expiresAt, new Date())),
+                .innerJoin(users, eq(userSessions.userId, users.id))
+                .where(
+                  and(
+                    gte(userSessions.expiresAt, new Date()),
+                    eq(users.isTestAccount, false),
+                  ),
+                ),
             ]);
 
             return {
@@ -171,8 +210,11 @@ export function createAdminRoutes(
           { userId: actor.userId, role: "PLATFORM_ADMIN" },
           async (tx) => {
             const whereClause = request.query.role
-              ? eq(users.role, request.query.role)
-              : undefined;
+              ? and(
+                  eq(users.role, request.query.role),
+                  eq(users.isTestAccount, false),
+                )
+              : eq(users.isTestAccount, false);
 
             const [totalRow, userRows, profileRows, totpRows, memberRows, matchCounts] =
               await Promise.all([

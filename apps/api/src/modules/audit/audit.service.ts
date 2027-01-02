@@ -38,7 +38,10 @@ export type AuditAction =
   | "CONSULTANT_ASSIGNED"
   | "CONSULTANT_FILE_SHARED"
   | "CONSULTANT_FILE_UNSHARED"
-  | "CONSULTANT_MESSAGE_SENT";
+  | "CONSULTANT_MESSAGE_SENT"
+  | "TEST_PATIENT_SESSION_START"
+  | "TEST_PATIENT_RESET"
+  | "TEST_PATIENT_SESSION_EXIT";
 
 export interface AuditEntryInput {
   actorUserId?: string | null;

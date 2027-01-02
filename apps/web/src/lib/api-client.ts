@@ -37,6 +37,8 @@ export interface AuthUserSummary {
   phone: string | null;
   emailNotificationsOptIn: boolean;
   shouldPromptForEmail: boolean;
+  isAdminPreview?: boolean;
+  caseReference?: string | null;
 }
 
 export interface AuthResponse {

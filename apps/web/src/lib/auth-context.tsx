@@ -37,6 +37,7 @@ interface AuthContextValue {
   login: (identifier: string, password: string) => Promise<AuthUserSummary>;
   registerPatient: (input: RegisterPatientInput) => Promise<AuthUserSummary>;
   applyMfaElevation: (accessToken: string) => Promise<AuthUserSummary>;
+  applySession: (accessToken: string, nextUser: AuthUserSummary) => void;
   updateUserSummary: (patch: Partial<AuthUserSummary>) => void;
   refreshUser: () => Promise<AuthUserSummary | null>;
   logout: () => Promise<void>;
@@ -161,6 +162,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return updatedUser;
   }, []);
 
+  const applySession = useCallback(
+    (accessToken: string, nextUser: AuthUserSummary) => {
+      setInMemoryAccessToken(accessToken);
+      setSessionHintCookie(true);
+      setUser(nextUser);
+    },
+    [],
+  );
+
   const logout = useCallback(async () => {
     try {
       await apiRequest<void>("/api/v1/auth/logout", {
@@ -189,6 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       registerPatient,
       applyMfaElevation,
+      applySession,
       updateUserSummary,
       refreshUser,
       logout,
@@ -201,6 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       registerPatient,
       applyMfaElevation,
+      applySession,
       updateUserSummary,
       refreshUser,
       logout,

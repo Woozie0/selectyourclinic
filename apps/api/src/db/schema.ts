@@ -135,6 +135,7 @@ export const users = pgTable(
     phoneBlindIdx: text("phone_blind_idx"),
     passwordHash: text("password_hash").notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    isTestAccount: boolean("is_test_account").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -163,6 +164,10 @@ export const userSessions = pgTable(
     refreshTokenHash: text("refresh_token_hash").notNull(),
     familyId: uuid("family_id").notNull(),
     mfaVerified: boolean("mfa_verified").notNull().default(false),
+    impersonatedByAdminId: uuid("impersonated_by_admin_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     replacedBySessionId: uuid("replaced_by_session_id").references(
       (): AnyPgColumn => userSessions.id,

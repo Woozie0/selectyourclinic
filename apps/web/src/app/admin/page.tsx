@@ -336,10 +336,10 @@ function AdminConsole() {
 
         <div className="px-4 py-4 border-t border-[#F3ECE1]/10 space-y-2">
           <Link
-            href="/discover"
-            className="block w-full text-center rounded-xl px-3 py-2 text-[13px] font-medium text-[#F3ECE1]/75 hover:bg-[#F3ECE1]/8 hover:text-[#F3ECE1] transition-colors"
+            href="/admin/patient-preview"
+            className="block w-full text-center rounded-xl bg-[#C4693F]/90 px-3 py-2 text-[13px] font-semibold text-[#FFFDF8] hover:bg-[#C4693F] transition-colors"
           >
-            Switch to Patient View
+            Patient Test Mode
           </Link>
           <button
             type="button"
@@ -366,13 +366,21 @@ function AdminConsole() {
               Admin
             </span>
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-lg border border-[#F3ECE1]/25 px-3 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/admin/patient-preview"
+              className="rounded-lg bg-[#C4693F] px-2.5 py-1.5 text-[12px] font-semibold text-[#FFFDF8]"
+            >
+              Test Mode
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-lg border border-[#F3ECE1]/25 px-3 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
 
         <nav

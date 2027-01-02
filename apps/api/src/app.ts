@@ -19,6 +19,7 @@ import {
 import { SmtpMailerService, type MailerService } from "./infra/mailer.js";
 import { getValkey } from "./infra/valkey.js";
 import { createAdminRoutes } from "./modules/admin/admin.routes.js";
+import { createAdminTestPatientRoutes } from "./modules/admin/test-patient.routes.js";
 import { createAuthRoutes } from "./modules/auth/auth.routes.js";
 import {
   LocalMockBillingProvider,
@@ -419,6 +420,18 @@ export async function buildApp(
   await app.register(createAdminRoutes(guards, env), {
     prefix: "/api/v1/admin",
   });
+
+  await app.register(
+    createAdminTestPatientRoutes({
+      env,
+      jwtService,
+      envelopeCrypto,
+      guards,
+    }),
+    {
+      prefix: "/api/v1/admin/test-patient",
+    },
+  );
 
   await app.register(
     createGuidesRoutes({

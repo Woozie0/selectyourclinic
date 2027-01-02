@@ -16,6 +16,14 @@ export interface AccessTokenClaims {
   mfa: boolean;
   sid: string;
   jti: string;
+  imp?: string | null;
+}
+
+export interface AdminReturnClaims {
+  sub: string;
+  sid: string;
+  mfa: boolean;
+  purpose: "admin_return";
 }
 
 export class EdDsaJwtService {
@@ -64,6 +72,7 @@ export class EdDsaJwtService {
 
   async signAccessToken(
     claims: Omit<AccessTokenClaims, "jti">,
+    expiresIn = "10m",
   ): Promise<string> {
     const jti = randomUUID();
     return new SignJWT({
@@ -71,6 +80,7 @@ export class EdDsaJwtService {
       cid: claims.cid,
       mfa: claims.mfa,
       sid: claims.sid,
+      ...(claims.imp ? { imp: claims.imp } : {}),
     })
       .setProtectedHeader({ alg: "EdDSA", kid: this.kid, typ: "JWT" })
       .setIssuer("selectyourclinic-api")
@@ -78,8 +88,59 @@ export class EdDsaJwtService {
       .setSubject(claims.sub)
       .setJti(jti)
       .setIssuedAt()
-      .setExpirationTime("10m")
+      .setExpirationTime(expiresIn)
       .sign(this.privateKey);
+  }
+
+  async signAdminReturnToken(params: {
+    adminUserId: string;
+    adminSessionId: string;
+    mfa: boolean;
+  }): Promise<string> {
+    return new SignJWT({
+      sid: params.adminSessionId,
+      mfa: params.mfa,
+      purpose: "admin_return",
+    })
+      .setProtectedHeader({ alg: "EdDSA", kid: this.kid, typ: "JWT" })
+      .setIssuer("selectyourclinic-api")
+      .setAudience("selectyourclinic-admin-return")
+      .setSubject(params.adminUserId)
+      .setJti(randomUUID())
+      .setIssuedAt()
+      .setExpirationTime("2h")
+      .sign(this.privateKey);
+  }
+
+  async verifyAdminReturnToken(token: string): Promise<AdminReturnClaims> {
+    const getKey = (header: JWSHeaderParameters): KeyObject => {
+      if (header.kid && this.publicKeysByKid.has(header.kid)) {
+        return this.publicKeysByKid.get(header.kid)!;
+      }
+      return this.defaultPublicKey;
+    };
+
+    const { payload } = await jwtVerify(token, getKey, {
+      algorithms: ["EdDSA"],
+      issuer: "selectyourclinic-api",
+      audience: "selectyourclinic-admin-return",
+    });
+
+    if (
+      typeof payload.sub !== "string" ||
+      typeof payload.sid !== "string" ||
+      typeof payload.mfa !== "boolean" ||
+      payload.purpose !== "admin_return"
+    ) {
+      throw new Error("Invalid admin return token");
+    }
+
+    return {
+      sub: payload.sub,
+      sid: payload.sid,
+      mfa: payload.mfa,
+      purpose: "admin_return",
+    };
   }
 
   async verifyAccessToken(token: string): Promise<AccessTokenClaims> {
@@ -113,6 +174,7 @@ export class EdDsaJwtService {
       mfa: payload.mfa,
       sid: payload.sid,
       jti: payload.jti,
+      imp: typeof payload.imp === "string" ? payload.imp : null,
     };
   }
 }

@@ -117,6 +117,17 @@ export class SmtpMailerService implements MailerService {
     template: string,
     payload: { to: string; subject: string; text: string; html: string },
   ): Promise<void> {
+    if (payload.to.toLowerCase().endsWith("@test.selectyourclinic.local")) {
+      console.info(
+        JSON.stringify({
+          level: "info",
+          component: "mailer",
+          event: "email_simulated_test_account",
+          template,
+        }),
+      );
+      return;
+    }
     if (!this.transporter) {
       console.warn(
         JSON.stringify({

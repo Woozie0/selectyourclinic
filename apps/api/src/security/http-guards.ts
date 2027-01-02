@@ -14,6 +14,7 @@ export interface AuthenticatedActor {
   clinicId: string | null;
   mfa: boolean;
   sessionId: string;
+  impersonatedByAdminId?: string | null;
 }
 
 declare module "fastify" {
@@ -101,6 +102,7 @@ export function createAuthGuards(jwtService: EdDsaJwtService, env: AppEnv) {
       clinicId: verifiedClinicId,
       mfa: claims.mfa,
       sessionId: claims.sid,
+      impersonatedByAdminId: claims.imp ?? null,
     };
   };
 

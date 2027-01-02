@@ -10,6 +10,7 @@ import {
   medicalFiles,
   patientGuides,
   patientProfiles,
+  users,
 } from "../../db/schema.js";
 import type { PatientEnvelopeCrypto } from "../../security/crypto/index.js";
 import { NotFoundError } from "../../security/errors.js";
@@ -61,8 +62,12 @@ function formatWhatsappDigits(phoneE164: string): string {
   return phoneE164.replace(/[^0-9]/g, "");
 }
 
-function makeAnonymizedCaseCode(patientId: string): string {
-  return `SYC-${patientId.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+function makeAnonymizedCaseCode(
+  patientId: string,
+  isTestAccount = false,
+): string {
+  const prefix = isTestAccount ? "SYCT" : "SYC";
+  return `${prefix}-${patientId.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
 }
 
 async function ensureActiveConsultantAssignment(
@@ -299,10 +304,23 @@ export function createPatientConsultantChatRoutes(deps: {
           },
         );
 
+        const [userRow] = await withDbContext(
+          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          async (tx) =>
+            tx
+              .select({ isTestAccount: users.isTestAccount })
+              .from(users)
+              .where(eq(users.id, actor.userId))
+              .limit(1),
+        );
+
         return {
           assignmentId: assignment.assignmentId,
           status: assignment.status,
-          anonymizedCaseCode: makeAnonymizedCaseCode(assignment.patientId),
+          anonymizedCaseCode: makeAnonymizedCaseCode(
+            assignment.patientId,
+            Boolean(userRow?.isTestAccount),
+          ),
           consultant: {
             id: assignment.consultant.id,
             displayName: assignment.consultant.displayName,
