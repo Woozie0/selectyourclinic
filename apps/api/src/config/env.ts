@@ -103,9 +103,14 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
   GOOGLE_REDIRECT_URI: z.string().optional().default(""),
+  SUPER_ADMIN_EMAIL: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => v.trim().toLowerCase()),
   ADMIN_EMAILS: z
     .string()
-    .default("mzrdwassim0@gmail.com")
+    .default("")
     .transform((v) =>
       v
         .split(",")
@@ -114,7 +119,7 @@ const EnvSchema = z.object({
     ),
   ADMIN_PHONES: z
     .string()
-    .default("+905519954439")
+    .default("")
     .transform((v) =>
       v
         .split(",")

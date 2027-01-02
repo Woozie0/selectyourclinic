@@ -28,6 +28,7 @@ const PRIVILEGED_ROLES: ReadonlySet<UserRole> = new Set([
   "CLINIC_STAFF",
   "PATIENT_GUIDE",
   "PLATFORM_ADMIN",
+  "SUPER_ADMIN",
 ]);
 
 export function createAuthGuards(jwtService: EdDsaJwtService, env: AppEnv) {

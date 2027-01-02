@@ -110,7 +110,7 @@ const SECTION_META: Record<
 
 export default function AdminPortalPage() {
   return (
-    <RequireRoleAuth allowedRoles={["PLATFORM_ADMIN"]}>
+    <RequireRoleAuth allowedRoles={["PLATFORM_ADMIN", "SUPER_ADMIN"]}>
       <AdminConsole />
     </RequireRoleAuth>
   );
@@ -121,7 +121,12 @@ function AdminConsole() {
   const reduced = useReducedMotion();
   const { logout, user } = useAuth();
   const { pushToast } = useToast();
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const [section, setSection] = useState<AdminSection>("users");
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
+  const [queuedApprovalBanner, setQueuedApprovalBanner] = useState<string | null>(
+    null,
+  );
 
   // Overview KPIs
   const [overview, setOverview] = useState<AdminOverviewMetrics | null>(null);
@@ -191,13 +196,30 @@ function AdminConsole() {
 
   useEffect(() => {
     void loadCoreData();
-  }, [loadCoreData]);
+    if (isSuperAdmin) {
+      apiRequest<{ pendingCount: number }>(
+        "/api/v1/super-admin/approvals?status=PENDING&limit=1",
+      )
+        .then((res) => setPendingApprovalsCount(res.pendingCount))
+        .catch(() => {});
+    }
+  }, [loadCoreData, isSuperAdmin]);
 
   useEffect(() => {
-    if (section === "audit") {
+    const handler = () => {
+      setQueuedApprovalBanner(
+        "Submitted for Super Admin approval. No changes are live yet.",
+      );
+    };
+    window.addEventListener("syc:admin-approval-queued", handler);
+    return () => window.removeEventListener("syc:admin-approval-queued", handler);
+  }, []);
+
+  useEffect(() => {
+    if (section === "audit" && isSuperAdmin) {
       void loadLogs();
     }
-  }, [section, loadLogs]);
+  }, [section, loadLogs, isSuperAdmin]);
 
   async function handleLogout() {
     await logout();
@@ -233,10 +255,12 @@ function AdminConsole() {
     },
     {
       heading: "Governance",
-      items: [
-        { key: "system", label: "System Health" },
-        { key: "audit", label: "Audit Logs" },
-      ],
+      items: isSuperAdmin
+        ? [
+            { key: "system", label: "System Health" },
+            { key: "audit", label: "Audit Logs" },
+          ]
+        : [{ key: "system", label: "System Health" }],
     },
   ];
 
@@ -335,12 +359,27 @@ function AdminConsole() {
         </nav>
 
         <div className="px-4 py-4 border-t border-[#F3ECE1]/10 space-y-2">
-          <Link
-            href="/admin/patient-preview"
-            className="block w-full text-center rounded-xl bg-[#C4693F]/90 px-3 py-2 text-[13px] font-semibold text-[#FFFDF8] hover:bg-[#C4693F] transition-colors"
-          >
-            Patient Test Mode
-          </Link>
+          {isSuperAdmin && (
+            <>
+              <Link
+                href="/admin/approvals"
+                className="flex items-center justify-between w-full rounded-xl bg-[#F3ECE1]/12 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/20 transition-colors"
+              >
+                <span>Approvals</span>
+                {pendingApprovalsCount > 0 && (
+                  <span className="rounded-md bg-[#C4693F] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFFDF8]">
+                    {pendingApprovalsCount}
+                  </span>
+                )}
+              </Link>
+              <Link
+                href="/admin/patient-preview"
+                className="block w-full text-center rounded-xl bg-[#C4693F]/90 px-3 py-2 text-[13px] font-semibold text-[#FFFDF8] hover:bg-[#C4693F] transition-colors"
+              >
+                Patient Test Mode
+              </Link>
+            </>
+          )}
           <button
             type="button"
             onClick={handleLogout}
@@ -367,12 +406,22 @@ function AdminConsole() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/admin/patient-preview"
-              className="rounded-lg bg-[#C4693F] px-2.5 py-1.5 text-[12px] font-semibold text-[#FFFDF8]"
-            >
-              Test Mode
-            </Link>
+            {isSuperAdmin && (
+              <>
+                <Link
+                  href="/admin/approvals"
+                  className="rounded-lg bg-[#F3ECE1]/15 px-2.5 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
+                >
+                  Approvals{pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
+                </Link>
+                <Link
+                  href="/admin/patient-preview"
+                  className="rounded-lg bg-[#C4693F] px-2.5 py-1.5 text-[12px] font-semibold text-[#FFFDF8]"
+                >
+                  Test Mode
+                </Link>
+              </>
+            )}
             <button
               type="button"
               onClick={handleLogout}
@@ -427,6 +476,22 @@ function AdminConsole() {
         />
 
         <div className="relative mx-auto max-w-[1160px] px-4 py-6 md:px-10 md:py-10 space-y-8">
+          {queuedApprovalBanner && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-4 rounded-xl border border-[#C4693F]/30 bg-[#FFFDF8] px-4 py-3 text-[13.5px] text-[#1D3B2F]"
+            >
+              <span className="font-medium">{queuedApprovalBanner}</span>
+              <button
+                type="button"
+                onClick={() => setQueuedApprovalBanner(null)}
+                className="text-[12px] font-semibold text-[#1D3B2F]/60 hover:text-[#1D3B2F] cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {/* Animated Section Title Row */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#1D3B2F]/12">
             <AnimatePresence mode="wait" initial={false}>

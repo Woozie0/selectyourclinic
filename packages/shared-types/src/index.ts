@@ -4,6 +4,7 @@ export const USER_ROLES = [
   "CLINIC_STAFF",
   "PATIENT_GUIDE",
   "PLATFORM_ADMIN",
+  "SUPER_ADMIN",
 ] as const;
 
 export type UserRole = (typeof USER_ROLES)[number];

@@ -24,7 +24,13 @@ export const userRoleEnum = pgEnum("user_role", [
   "CLINIC_STAFF",
   "PATIENT_GUIDE",
   "PLATFORM_ADMIN",
+  "SUPER_ADMIN",
 ]);
+
+export const pendingAdminActionStatusEnum = pgEnum(
+  "pending_admin_action_status",
+  ["PENDING", "APPROVED", "REJECTED", "EXPIRED"],
+);
 
 export const clinicVerificationStatusEnum = pgEnum(
   "clinic_verification_status",
@@ -986,6 +992,49 @@ export const conciergeTurns = pgTable(
     check(
       "concierge_turns_role_chk",
       sql`${table.role} IN ('PATIENT', 'CONCIERGE')`,
+    ),
+  ],
+);
+
+// =============================================================================
+// 8. MAKER-CHECKER PENDING ADMIN ACTIONS (SUPER_ADMIN APPROVAL QUEUE)
+// =============================================================================
+
+export const pendingAdminActions = pgTable(
+  "pending_admin_actions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    requestedByAdminId: uuid("requested_by_admin_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    method: text("method").notNull(),
+    routePath: text("route_path").notNull(),
+    actionType: text("action_type").notNull(),
+    targetResource: text("target_resource").notNull(),
+    targetId: text("target_id"),
+    payloadJson: jsonb("payload_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    payloadHash: text("payload_hash").notNull(),
+    status: pendingAdminActionStatusEnum("status").notNull().default("PENDING"),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '7 days'`),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("pending_admin_actions_status_idx").on(table.status, table.createdAt),
+    index("pending_admin_actions_requester_idx").on(
+      table.requestedByAdminId,
+      table.createdAt,
     ),
   ],
 );

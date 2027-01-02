@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { and, count, desc, eq, gte, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { AppEnv } from "../../config/env.js";
 import { withDbContext } from "../../db/client.js";
@@ -26,17 +26,102 @@ import { BadRequestError, ConflictError, NotFoundError } from "../../security/er
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { resolvePublicMediaUrl } from "../../storage/public-media-url.js";
 import { writeAuditLog } from "../audit/audit.service.js";
+import {
+  assertNotSuperAdminPromotion,
+  assertNotSuperAdminTarget,
+  classifyAdminMutation,
+  queueAdminActionForApproval,
+} from "./maker-checker.service.js";
+import { ForbiddenError } from "../../security/errors.js";
 
 export function createAdminRoutes(
   guards: ReturnType<typeof createAuthGuards>,
   env?: AppEnv,
 ): FastifyPluginAsyncZod {
   return async (app) => {
-    const adminOnly = [
+    const adminRead = [
       guards.requireAuth,
       guards.requireMfaForPrivilegedRoles,
-      guards.requireRoles(["PLATFORM_ADMIN"]),
+      guards.requireRoles(["PLATFORM_ADMIN", "SUPER_ADMIN"]),
     ];
+
+    const superAdminOnly = [
+      guards.requireAuth,
+      guards.requireMfaForPrivilegedRoles,
+      guards.requireRoles(["SUPER_ADMIN"]),
+    ];
+
+    // Centralized fail-closed Maker-Checker + Target Shield preHandler for ALL
+    // mutating routes (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api/v1/admin/*`.
+    const makerCheckerGuard = async (
+      request: import("fastify").FastifyRequest,
+      reply: import("fastify").FastifyReply,
+    ) => {
+      const method = request.method.toUpperCase();
+      if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+        return;
+      }
+
+      const actor = request.actor;
+      if (!actor) {
+        throw new ForbiddenError("Authentication required");
+      }
+
+      const routePattern =
+        request.routeOptions?.url ?? request.url.split("?")[0] ?? "";
+      const params = (request.params ?? {}) as Record<string, string | undefined>;
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const meta = classifyAdminMutation(method, routePattern, params);
+
+      // 1. Block any attempt to assign SUPER_ADMIN role via API (single-founder lock)
+      await assertNotSuperAdminPromotion(actor, body.role, {
+        routePath: routePattern,
+        method,
+        targetId: meta.targetId,
+      });
+
+      // 2. Target Shield: block regular ADMIN from targeting SUPER_ADMIN (+ CRITICAL audit log)
+      if (meta.targetUserId) {
+        await assertNotSuperAdminTarget(actor, meta.targetUserId, {
+          routePath: routePattern,
+          method,
+          attemptedAction: meta.actionType,
+        });
+      }
+
+      // 3. SUPER_ADMIN with verified TOTP executes directly
+      if (actor.role === "SUPER_ADMIN") {
+        if (!actor.mfa) {
+          throw new ForbiddenError(
+            "Two-factor authentication (TOTP) is required",
+            "MFA_REQUIRED",
+          );
+        }
+        return;
+      }
+
+      // 4. Regular PLATFORM_ADMIN: strictly READ-ONLY on production state.
+      //    Queue validated payload for SUPER_ADMIN approval and return 202 Accepted.
+      if (actor.role === "PLATFORM_ADMIN") {
+        const queued = await queueAdminActionForApproval(actor, {
+          method,
+          routePath: routePattern,
+          actionType: meta.actionType,
+          targetResource: meta.targetResource,
+          targetId: meta.targetId,
+          payloadJson: {
+            params,
+            body,
+          },
+        });
+        return reply.code(202).send(queued);
+      }
+
+      // 5. Fail-closed for any unexpected role
+      throw new ForbiddenError("Insufficient role permissions", "INSUFFICIENT_ROLE");
+    };
+
+    const adminOnly = [...adminRead, makerCheckerGuard];
 
     // GET /api/v1/admin/overview — Live platform summary metrics
     app.get(
@@ -170,6 +255,7 @@ export function createAdminRoutes(
                 "CLINIC_STAFF",
                 "PATIENT_GUIDE",
                 "PLATFORM_ADMIN",
+                "SUPER_ADMIN",
               ])
               .optional(),
             limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -187,6 +273,7 @@ export function createAdminRoutes(
                     "CLINIC_STAFF",
                     "PATIENT_GUIDE",
                     "PLATFORM_ADMIN",
+                    "SUPER_ADMIN",
                   ]),
                   email: z.string().nullable(),
                   hasPhone: z.boolean(),
@@ -207,14 +294,17 @@ export function createAdminRoutes(
       async (request) => {
         const actor = request.actor!;
         return withDbContext(
-          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          { userId: actor.userId, role: actor.role },
           async (tx) => {
-            const whereClause = request.query.role
-              ? and(
-                  eq(users.role, request.query.role),
-                  eq(users.isTestAccount, false),
-                )
-              : eq(users.isTestAccount, false);
+            const conditions: SQL[] = [eq(users.isTestAccount, false)];
+            // Hide SUPER_ADMIN from regular PLATFORM_ADMIN user lists
+            if (actor.role !== "SUPER_ADMIN") {
+              conditions.push(ne(users.role, "SUPER_ADMIN"));
+            }
+            if (request.query.role) {
+              conditions.push(eq(users.role, request.query.role));
+            }
+            const whereClause = and(...conditions);
 
             const [totalRow, userRows, profileRows, totpRows, memberRows, matchCounts] =
               await Promise.all([
@@ -534,11 +624,11 @@ export function createAdminRoutes(
       },
     );
 
-    // GET /api/v1/admin/audit-logs (read-only paginated supervision, zero PHI)
+    // GET /api/v1/admin/audit-logs (SUPER_ADMIN only — read-only paginated supervision, zero PHI)
     app.get(
       "/audit-logs",
       {
-        preHandler: adminOnly,
+        preHandler: superAdminOnly,
         schema: {
           tags: ["Admin"],
           summary:
@@ -801,6 +891,7 @@ export function createAdminRoutes(
                 "CLINIC_STAFF",
                 "PATIENT_GUIDE",
                 "PLATFORM_ADMIN",
+                "SUPER_ADMIN",
               ]),
             }),
           },
@@ -810,12 +901,12 @@ export function createAdminRoutes(
         const actor = request.actor!;
         if (
           request.params.userId === actor.userId &&
-          request.body.role !== "PLATFORM_ADMIN"
+          request.body.role !== actor.role
         ) {
           throw new BadRequestError("You cannot demote your own admin account");
         }
         return withDbContext(
-          { userId: actor.userId, role: "PLATFORM_ADMIN" },
+          { userId: actor.userId, role: actor.role },
           async (tx) => {
             const [target] = await tx
               .select()

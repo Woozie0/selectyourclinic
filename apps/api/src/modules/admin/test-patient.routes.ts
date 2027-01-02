@@ -114,6 +114,7 @@ const AuthUserSummarySchema = z.object({
     "CLINIC_STAFF",
     "PATIENT_GUIDE",
     "PLATFORM_ADMIN",
+    "SUPER_ADMIN",
   ]),
   clinicId: z.string().uuid().nullable(),
   mfaRequired: z.boolean(),
@@ -147,7 +148,7 @@ export function createAdminTestPatientRoutes(
     const adminOnly = [
       deps.guards.requireAuth,
       deps.guards.requireMfaForPrivilegedRoles,
-      deps.guards.requireRoles(["PLATFORM_ADMIN"]),
+      deps.guards.requireRoles(["SUPER_ADMIN"]),
     ];
 
     async function provisionFreshTestPatient(adminUserId: string) {
@@ -648,7 +649,7 @@ export function createAdminTestPatientRoutes(
         const actor = request.actor!;
         let adminUserId: string;
 
-        if (actor.role === "PLATFORM_ADMIN") {
+        if (actor.role === "SUPER_ADMIN") {
           if (!actor.mfa) {
             throw new ForbiddenError(
               "Two-factor authentication (TOTP) is required",
@@ -788,7 +789,7 @@ export function createAdminTestPatientRoutes(
             if (
               !adminUser ||
               !adminUser.isActive ||
-              adminUser.role !== "PLATFORM_ADMIN"
+              adminUser.role !== "SUPER_ADMIN"
             ) {
               return null;
             }
@@ -868,7 +869,7 @@ export function createAdminTestPatientRoutes(
 
         const adminAccessToken = await deps.jwtService.signAccessToken({
           sub: adminLookup.adminUser.id,
-          role: "PLATFORM_ADMIN",
+          role: "SUPER_ADMIN",
           cid: null,
           mfa: returnClaims.mfa,
           sid: restoredSessionId,
@@ -907,7 +908,7 @@ export function createAdminTestPatientRoutes(
           redirectTo: "/admin/patient-preview",
           user: {
             id: adminLookup.adminUser.id,
-            role: "PLATFORM_ADMIN",
+            role: "SUPER_ADMIN",
             clinicId: null,
             mfaRequired: true,
             mfaEnrolled: adminLookup.mfaEnrolled,

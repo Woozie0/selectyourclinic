@@ -17,7 +17,8 @@ export interface EncryptedChatMessage {
     | "CLINIC_ADMIN"
     | "CLINIC_STAFF"
     | "PATIENT_GUIDE"
-    | "PLATFORM_ADMIN";
+    | "PLATFORM_ADMIN"
+    | "SUPER_ADMIN";
   body: string;
   attachedMedicalFileId?: string | null;
   attachedDentalAngle?: DentalAngle | null;
@@ -30,6 +31,7 @@ const SENDER_LABELS: Record<EncryptedChatMessage["senderRole"], string> = {
   CLINIC_STAFF: "Clinic Team",
   PATIENT_GUIDE: "Patient Guide",
   PLATFORM_ADMIN: "Platform Admin",
+  SUPER_ADMIN: "Super Admin",
 };
 
 export function MatchEncryptedChat({

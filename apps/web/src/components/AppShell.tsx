@@ -105,7 +105,8 @@ export function AppShell({
           <div className="flex items-center gap-2">
             {!isHydrating && isAuthenticated ? (
               <>
-                {user?.role === "PLATFORM_ADMIN" && (
+                {(user?.role === "PLATFORM_ADMIN" ||
+                  user?.role === "SUPER_ADMIN") && (
                   <Link
                     href="/admin"
                     className={[

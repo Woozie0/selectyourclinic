@@ -116,14 +116,14 @@ describe("Admin Patient Test Mode (/admin/patient-preview) — Security, RLS & I
     clinicAdminId = randomUUID();
     createdUserIds.push(clinicAdminId);
 
-    await withDbContext({ role: "PLATFORM_ADMIN" }, async (tx) => {
+    await withDbContext({ userId: adminUserId, role: "SUPER_ADMIN" }, async (tx) => {
       await tx.insert(users).values([
         {
           id: adminUserId,
           emailNormalized: adminEmail,
           emailBlindIdx: computeBlindIndex(adminEmail, env.SYC_BLIND_INDEX_PEPPER_HEX),
           passwordHash: adminHash,
-          role: "PLATFORM_ADMIN",
+          role: "SUPER_ADMIN",
           isActive: true,
           isTestAccount: false,
         },
@@ -208,6 +208,7 @@ describe("Admin Patient Test Mode (/admin/patient-preview) — Security, RLS & I
       try {
         await client.query("BEGIN");
         await client.query("SELECT set_config('app.current_role', 'PLATFORM_ADMIN', true)");
+        await client.query("SELECT set_config('app.actor_role', 'SUPER_ADMIN', true)");
 
         // Find any test patients linked to our synthetic admin or explicitly tracked
         const extra = await client.query<{ id: string }>(
@@ -523,7 +524,7 @@ describe("Admin Patient Test Mode (/admin/patient-preview) — Security, RLS & I
     }>();
     expect(exitJson.redirectTo).toBe("/admin/patient-preview");
     expect(exitJson.user.id).toBe(adminUserId);
-    expect(exitJson.user.role).toBe("PLATFORM_ADMIN");
+    expect(exitJson.user.role).toBe("SUPER_ADMIN");
     expect(exitJson.user.isAdminPreview).toBe(false);
 
     // Confirm restored admin JWT immediately works on /admin/test-patient/status

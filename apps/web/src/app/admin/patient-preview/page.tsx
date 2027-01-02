@@ -94,7 +94,7 @@ const FEATURE_SHORTCUTS = [
 
 export default function AdminPatientPreviewPage() {
   return (
-    <RequireRoleAuth allowedRoles={["PLATFORM_ADMIN"]}>
+    <RequireRoleAuth allowedRoles={["SUPER_ADMIN"]}>
       <PatientPreviewConsole />
     </RequireRoleAuth>
   );

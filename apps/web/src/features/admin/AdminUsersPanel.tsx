@@ -12,7 +12,8 @@ export interface AdminUserRow {
     | "CLINIC_ADMIN"
     | "CLINIC_STAFF"
     | "PATIENT_GUIDE"
-    | "PLATFORM_ADMIN";
+    | "PLATFORM_ADMIN"
+    | "SUPER_ADMIN";
   email: string | null;
   hasPhone: boolean;
   isActive: boolean;

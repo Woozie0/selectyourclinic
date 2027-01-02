@@ -19,7 +19,9 @@ import {
 import { SmtpMailerService, type MailerService } from "./infra/mailer.js";
 import { getValkey } from "./infra/valkey.js";
 import { createAdminRoutes } from "./modules/admin/admin.routes.js";
+import { createSuperAdminApprovalsRoutes } from "./modules/admin/super-admin-approvals.routes.js";
 import { createAdminTestPatientRoutes } from "./modules/admin/test-patient.routes.js";
+import { ensureSuperAdminBootstrapped } from "./db/bootstrap-super-admin.js";
 import { createAuthRoutes } from "./modules/auth/auth.routes.js";
 import {
   LocalMockBillingProvider,
@@ -420,6 +422,23 @@ export async function buildApp(
   await app.register(createAdminRoutes(guards, env), {
     prefix: "/api/v1/admin",
   });
+
+  await app.register(createSuperAdminApprovalsRoutes(guards), {
+    prefix: "/api/v1/super-admin",
+  });
+
+  // Idempotent founder SUPER_ADMIN bootstrap from env.SUPER_ADMIN_EMAIL
+  if (env.SUPER_ADMIN_EMAIL) {
+    try {
+      const boot = await ensureSuperAdminBootstrapped(env);
+      app.log.info(
+        { superAdminBootstrapStatus: boot.status },
+        "Super Admin bootstrap check completed",
+      );
+    } catch (err) {
+      app.log.warn({ err }, "Super Admin bootstrap check skipped or deferred");
+    }
+  }
 
   await app.register(
     createAdminTestPatientRoutes({

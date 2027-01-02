@@ -31,6 +31,7 @@ const DecryptedMessageSchema = z.object({
     "CLINIC_STAFF",
     "PATIENT_GUIDE",
     "PLATFORM_ADMIN",
+    "SUPER_ADMIN",
   ]),
   body: z.string(),
   attachedMedicalFileId: z.string().uuid().nullable(),

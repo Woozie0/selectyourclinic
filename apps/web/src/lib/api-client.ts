@@ -26,7 +26,8 @@ export interface AuthUserSummary {
     | "CLINIC_ADMIN"
     | "CLINIC_STAFF"
     | "PATIENT_GUIDE"
-    | "PLATFORM_ADMIN";
+    | "PLATFORM_ADMIN"
+    | "SUPER_ADMIN";
   clinicId: string | null;
   mfaRequired: boolean;
   mfaEnrolled: boolean;
@@ -167,5 +168,17 @@ export async function apiRequest<T>(
     return undefined as T;
   }
 
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  if (
+    res.status === 202 &&
+    typeof window !== "undefined" &&
+    data &&
+    typeof data === "object" &&
+    (data as Record<string, unknown>).status === "pending_approval"
+  ) {
+    window.dispatchEvent(
+      new CustomEvent("syc:admin-approval-queued", { detail: data }),
+    );
+  }
+  return data;
 }

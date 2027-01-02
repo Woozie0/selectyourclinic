@@ -21,6 +21,7 @@ export function getDefaultHomeForUser(
       }
       return "/guide-portal";
     case "PLATFORM_ADMIN":
+    case "SUPER_ADMIN":
       if (explicitNext && explicitNext.startsWith("/admin")) {
         return explicitNext;
       }

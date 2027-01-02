@@ -104,6 +104,7 @@ const PRIVILEGED_ROLES: ReadonlySet<UserRole> = new Set([
   "CLINIC_STAFF",
   "PATIENT_GUIDE",
   "PLATFORM_ADMIN",
+  "SUPER_ADMIN",
 ]);
 
 function sha256Hex(value: string): string {
@@ -189,6 +190,7 @@ const AuthUserSummarySchema = z.object({
     "CLINIC_STAFF",
     "PATIENT_GUIDE",
     "PLATFORM_ADMIN",
+    "SUPER_ADMIN",
   ]),
   clinicId: z.string().uuid().nullable(),
   mfaRequired: z.boolean(),
@@ -625,7 +627,7 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
             if (!user) return null;
 
-            // Auto-elevate configured admin emails or admin phones (e.g. mzrdwassim0@gmail.com / +905519954439)
+            // Auto-elevate configured admin emails or admin phones (never downgrade SUPER_ADMIN)
             const isAdminByEmail =
               user.emailNormalized !== null &&
               deps.env.ADMIN_EMAILS.includes(
@@ -640,7 +642,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               );
             if (
               (isAdminByEmail || isAdminByPhone) &&
-              user.role !== "PLATFORM_ADMIN"
+              user.role !== "PLATFORM_ADMIN" &&
+              user.role !== "SUPER_ADMIN"
             ) {
               const fallbackEmail =
                 user.emailNormalized ?? deps.env.ADMIN_EMAILS[0] ?? null;
@@ -1173,8 +1176,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
         const email = await withDbContext(
           {
-            userId: "00000000-0000-0000-0000-000000000000",
-            role: "PLATFORM_ADMIN",
+            userId: actor.userId,
+            role: actor.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "PLATFORM_ADMIN",
           },
           async (tx) => {
             const [user] = await tx
@@ -1315,8 +1318,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
 
         await withDbContext(
           {
-            userId: "00000000-0000-0000-0000-000000000000",
-            role: "PLATFORM_ADMIN",
+            userId: actor.userId,
+            role: actor.role === "SUPER_ADMIN" ? "SUPER_ADMIN" : "PLATFORM_ADMIN",
           },
           async (tx) => {
             await tx
@@ -1749,7 +1752,8 @@ export function createAuthRoutes(deps: AuthPluginDeps): FastifyPluginAsyncZod {
               if (found) {
                 if (
                   isConfiguredAdminEmail &&
-                  found.role !== "PLATFORM_ADMIN"
+                  found.role !== "PLATFORM_ADMIN" &&
+                  found.role !== "SUPER_ADMIN"
                 ) {
                   await tx
                     .update(users)

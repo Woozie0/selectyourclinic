@@ -29,6 +29,7 @@ const ConsultantMessageItemSchema = z.object({
     "CLINIC_STAFF",
     "PATIENT_GUIDE",
     "PLATFORM_ADMIN",
+    "SUPER_ADMIN",
   ]),
   isOwnMessage: z.boolean(),
   body: z.string(),
