@@ -296,7 +296,10 @@ export function createAdminRoutes(
         return withDbContext(
           { userId: actor.userId, role: actor.role },
           async (tx) => {
-            const conditions: SQL[] = [eq(users.isTestAccount, false)];
+            const conditions: SQL[] = [
+              eq(users.isTestAccount, false),
+              sql`(${users.emailNormalized} IS NULL OR ${users.emailNormalized} NOT LIKE 'erased-%@anonymized.local')`,
+            ];
             // Hide SUPER_ADMIN from regular PLATFORM_ADMIN user lists
             if (actor.role !== "SUPER_ADMIN") {
               conditions.push(ne(users.role, "SUPER_ADMIN"));

@@ -423,9 +423,16 @@ export async function buildApp(
     prefix: "/api/v1/admin",
   });
 
-  await app.register(createSuperAdminApprovalsRoutes(guards), {
-    prefix: "/api/v1/super-admin",
-  });
+  await app.register(
+    createSuperAdminApprovalsRoutes({
+      guards,
+      env,
+      envelopeCrypto,
+    }),
+    {
+      prefix: "/api/v1/super-admin",
+    },
+  );
 
   // Idempotent founder SUPER_ADMIN bootstrap from env.SUPER_ADMIN_EMAIL
   if (env.SUPER_ADMIN_EMAIL) {

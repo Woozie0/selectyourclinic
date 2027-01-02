@@ -46,7 +46,9 @@ export type AuditAction =
   | "UNAUTHORIZED_SUPER_ADMIN_TARGET_ATTEMPT"
   | "ADMIN_ACTION_QUEUED"
   | "ADMIN_ACTION_APPROVED"
-  | "ADMIN_ACTION_REJECTED";
+  | "ADMIN_ACTION_REJECTED"
+  | "UNAUTHORIZED_ACCOUNT_DELETE_ATTEMPT"
+  | "SUPER_ADMIN_USER_DELETED";
 
 export interface AuditEntryInput {
   actorUserId?: string | null;

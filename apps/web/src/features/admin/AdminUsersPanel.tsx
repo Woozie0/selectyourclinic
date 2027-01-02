@@ -3,7 +3,17 @@
 import React, { useState } from "react";
 import { Badge, Button, Card, Modal, Skeleton, useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
 import { downloadCsv } from "./csv";
+
+const ROLE_LABELS: Record<AdminUserRow["role"], string> = {
+  SUPER_ADMIN: "Super Admin",
+  PLATFORM_ADMIN: "Admin",
+  CLINIC_ADMIN: "Clinic Admin",
+  CLINIC_STAFF: "Clinic Staff",
+  PATIENT_GUIDE: "Patient Guide",
+  PATIENT: "Patient",
+};
 
 export interface AdminUserRow {
   id: string;
@@ -43,6 +53,8 @@ export function AdminUsersPanel({
   onUsersChanged: () => void;
 }) {
   const { pushToast } = useToast();
+  const { user: currentUser } = useAuth();
+  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
   const [roleFilter, setRoleFilter] = useState("ALL");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -52,6 +64,30 @@ export function AdminUsersPanel({
   const [nextRole, setNextRole] = useState<AdminUserRow["role"]>("PATIENT");
   const [selectedClinicId, setSelectedClinicId] = useState("");
   const [savingRole, setSavingRole] = useState(false);
+
+  // Permanent account removal modal (SUPER_ADMIN only)
+  const [deleteTarget, setDeleteTarget] = useState<AdminUserRow | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  async function confirmRemoveAccount() {
+    if (!deleteTarget || deleteConfirmText.trim() !== "DELETE") return;
+    setDeletingAccount(true);
+    try {
+      await apiRequest(`/api/v1/super-admin/users/${deleteTarget.id}`, {
+        method: "DELETE",
+        headers: { "X-SYC-CSRF": "1" },
+      });
+      pushToast("Account permanently removed and encrypted keys destroyed.", "success");
+      setDeleteTarget(null);
+      setDeleteConfirmText("");
+      onUsersChanged();
+    } catch (err) {
+      if (err instanceof ApiError) pushToast(err.detail, "error");
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
 
   const visible = users.filter((u) => {
     if (roleFilter !== "ALL" && u.role !== roleFilter) return false;
@@ -233,14 +269,14 @@ export function AdminUsersPanel({
                     </span>
                     <Badge
                       tone={
-                        u.role === "PLATFORM_ADMIN"
+                        u.role === "SUPER_ADMIN" || u.role === "PLATFORM_ADMIN"
                           ? "featured"
                           : u.role === "PATIENT"
                             ? "neutral"
                             : "verified"
                       }
                     >
-                      {u.role}
+                      {ROLE_LABELS[u.role]}
                     </Badge>
                     <Badge tone={u.isActive ? "verified" : "neutral"}>
                       {u.isActive ? "Active" : "Suspended"}
@@ -285,7 +321,7 @@ export function AdminUsersPanel({
                   >
                     Revoke sessions
                   </Button>
-                  {u.role !== "PLATFORM_ADMIN" && (
+                  {u.role !== "PLATFORM_ADMIN" && u.role !== "SUPER_ADMIN" && (
                     <Button
                       variant={u.isActive ? "secondary" : "primary"}
                       size="md"
@@ -295,6 +331,20 @@ export function AdminUsersPanel({
                       {u.isActive ? "Suspend" : "Reactivate"}
                     </Button>
                   )}
+                  {isSuperAdmin &&
+                    u.id !== currentUser?.id &&
+                    u.role !== "SUPER_ADMIN" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteTarget(u);
+                          setDeleteConfirmText("");
+                        }}
+                        className="rounded-lg border border-[#A8532C]/30 bg-transparent px-3 py-2 text-[13px] font-medium text-[#A8532C] hover:bg-[#A8532C]/8 transition-colors cursor-pointer"
+                      >
+                        Remove Account
+                      </button>
+                    )}
                 </div>
               </div>
             ))}
@@ -360,6 +410,70 @@ export function AdminUsersPanel({
               <Button loading={savingRole} onClick={() => void saveRoleChange()}>
                 Save role
               </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deletingAccount) {
+            setDeleteTarget(null);
+            setDeleteConfirmText("");
+          }
+        }}
+        title="Permanently remove account"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-[14px] leading-relaxed text-[#3F594E]">
+              This destroys the account&apos;s encryption key, revokes all active
+              sessions, and permanently locks login access. This cannot be undone.
+            </p>
+            <div className="rounded-lg border border-[#1D3B2F]/12 bg-[#F3ECE1]/55 px-3.5 py-2.5 text-[13px] space-y-1">
+              <p className="font-semibold text-[#1D3B2F] break-all">
+                {deleteTarget.email ?? "Phone-registered patient"}
+              </p>
+              <p className="text-[#3F594E]">
+                Role: {ROLE_LABELS[deleteTarget.role]} · ID:{" "}
+                <code className="text-[#1D3B2F]">{deleteTarget.id.slice(0, 8)}</code>
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium text-[#1D3B2F]">
+                Type <span className="font-semibold">DELETE</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                autoComplete="off"
+                className="w-full min-h-[42px] rounded-lg border border-[#1D3B2F]/20 bg-[#FFFDF8] px-3 text-[14px] text-[#1D3B2F] focus:outline-none focus:border-[#A8532C]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="ghost"
+                disabled={deletingAccount}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmText("");
+                }}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={deleteConfirmText.trim() !== "DELETE" || deletingAccount}
+                onClick={() => void confirmRemoveAccount()}
+                className="rounded-lg bg-[#A8532C] px-4 py-2 text-[13.5px] font-semibold text-[#FFFDF8] hover:bg-[#8E4321] transition-colors disabled:opacity-45 cursor-pointer"
+              >
+                {deletingAccount ? "Removing…" : "Remove account"}
+              </button>
             </div>
           </div>
         )}
