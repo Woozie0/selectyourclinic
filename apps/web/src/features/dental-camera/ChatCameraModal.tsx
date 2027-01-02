@@ -10,10 +10,13 @@ import {
   RotateCcw,
   Send,
   SwitchCamera,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
 import { ApiError, apiRequest } from "@/lib/api-client";
+import { useVoiceGuidance } from "@/lib/use-voice-guidance";
 import { useToast } from "@/design-system";
 import { DentalOverlaySvg } from "./DentalOverlaySvg";
 import { analyzeDentalFrame } from "./frame-analyzer";
@@ -121,6 +124,7 @@ export function ChatCameraModal({
   onPhotosUploaded,
 }: ChatCameraModalProps) {
   const { pushToast } = useToast();
+  const voice = useVoiceGuidance("en");
 
   const [mode, setMode] = useState<CameraMode>("guided");
   const [stepIdx, setStepIdx] = useState(0);
@@ -162,6 +166,15 @@ export function ChatCameraModal({
   const currentStep =
     mode === "guided" ? DENTAL_CAPTURE_STEPS[stepIdx]! : null;
   const activeAngle: DentalAngle = currentStep ? currentStep.angle : "GENERAL";
+
+  // Read each guided dental capture step's instruction aloud when entering the step
+  useEffect(() => {
+    if (!open || reviewShot || mode !== "guided" || !currentStep) {
+      if (!open) voice.stop();
+      return;
+    }
+    voice.speak(`${currentStep.shortLabel}. ${currentStep.instruction}`);
+  }, [open, reviewShot, mode, currentStep, voice]);
 
   // Hide mobile bottom-nav while fullscreen camera is open
   useEffect(() => {
@@ -492,6 +505,7 @@ export function ChatCameraModal({
 
   function handleCloseClean() {
     if (uploading) return;
+    voice.stop();
     stopStream();
     for (const q of queuedShots) {
       URL.revokeObjectURL(q.previewUrl);
@@ -844,6 +858,34 @@ export function ChatCameraModal({
             </div>
 
             <div className="flex items-center gap-1.5">
+              {voice.supported && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    voice.toggle(
+                      mode === "guided" && currentStep
+                        ? `${currentStep.shortLabel}. ${currentStep.instruction}`
+                        : "Voice guidance enabled.",
+                    )
+                  }
+                  aria-label={
+                    voice.enabled
+                      ? "Mute voice guidance"
+                      : "Enable voice guidance"
+                  }
+                  title={
+                    voice.enabled ? "Voice guidance on" : "Voice guidance off"
+                  }
+                  data-testid="chat-camera-voice-toggle"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D1A14]/65 text-[#F3ECE1] hover:bg-[#1D3B2F] transition cursor-pointer"
+                >
+                  {voice.enabled ? (
+                    <Volume2 className="h-4 w-4 text-[#E89A73]" />
+                  ) : (
+                    <VolumeX className="h-4 w-4 text-[#F3ECE1]/70" />
+                  )}
+                </button>
+              )}
               {torchSupported && !reviewShot && (
                 <button
                   type="button"

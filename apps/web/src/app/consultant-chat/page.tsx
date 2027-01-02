@@ -15,6 +15,8 @@ import {
   Phone,
   Send,
   ShieldCheck,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
@@ -25,6 +27,7 @@ import { Button, Card, Skeleton, useToast } from "@/design-system";
 import { ChatCameraModal } from "@/features/dental-camera/ChatCameraModal";
 import { getDentalAngleLabel } from "@/features/dental-camera/protocol";
 import { ApiError, apiRequest } from "@/lib/api-client";
+import { useVoiceGuidance } from "@/lib/use-voice-guidance";
 
 interface ConsultantThreadResponse {
   assignmentId: string;
@@ -78,6 +81,7 @@ export default function ConsultantChatPage() {
 function ConsultantChatWorkspace() {
   const searchParams = useSearchParams();
   const { pushToast } = useToast();
+  const voice = useVoiceGuidance("en");
   const [thread, setThread] = useState<ConsultantThreadResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [messageText, setMessageText] = useState("");
@@ -387,6 +391,27 @@ function ConsultantChatWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {voice.supported && (
+              <button
+                type="button"
+                onClick={() =>
+                  voice.toggle(
+                    "Voice guidance enabled. Tap the camera icon when you are ready for guided dental photos.",
+                  )
+                }
+                aria-label={
+                  voice.enabled ? "Mute voice guidance" : "Enable voice guidance"
+                }
+                title={voice.enabled ? "Voice guidance on" : "Voice guidance off"}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#1D3B2F]/18 bg-[#FFFDF8] text-[#1D3B2F] hover:bg-[#F3ECE1] transition cursor-pointer"
+              >
+                {voice.enabled ? (
+                  <Volume2 className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-[#3F594E]" aria-hidden="true" />
+                )}
+              </button>
+            )}
             <a
               href={whatsappUrl}
               target="_blank"

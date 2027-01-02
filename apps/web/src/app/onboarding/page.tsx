@@ -18,6 +18,8 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { DentalAngle } from "@syc/shared-types";
 import { AppShell } from "@/components/AppShell";
@@ -41,6 +43,7 @@ import {
 } from "@/features/dental-camera/protocol";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { useVoiceGuidance } from "@/lib/use-voice-guidance";
 
 type TreatmentIntent =
   | "IMPLANTS"
@@ -173,6 +176,7 @@ function CaseFirstMatchingFlow() {
   const [preferredLocale, setPreferredLocale] = useState<
     "en" | "fr" | "de" | "tr"
   >("en");
+  const voice = useVoiceGuidance(preferredLocale);
 
   // Case Intake (Step 4): 6 dental photos + short text OR voice note
   const [uploadedPhotos, setUploadedPhotos] = useState<
@@ -256,6 +260,24 @@ function CaseFirstMatchingFlow() {
     };
   }, [phase]);
 
+  // Voice guidance prompts for Case Intake (Step 4) and Match Reveal
+  useEffect(() => {
+    if (phase === "intake" && step === 4) {
+      voice.speak(
+        "Welcome to your private case intake. You can capture your six dental photos and describe your concern by text or voice note.",
+      );
+    }
+  }, [phase, step, voice]);
+
+  const revealedClinicName = matchedClinics[revealIdx]?.clinicName ?? null;
+  useEffect(() => {
+    if (phase === "reveal" && revealedClinicName) {
+      voice.speak(
+        `Based on your case, we've matched you with ${revealedClinicName}.`,
+      );
+    }
+  }, [phase, revealedClinicName, voice]);
+
   function togglePriority(id: string) {
     setPriorities((prev) =>
       prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id],
@@ -334,6 +356,7 @@ function CaseFirstMatchingFlow() {
   }
 
   async function handleOpenCameraFromIntake() {
+    voice.unlock();
     if (!isAuthenticated) {
       setQuickError(
         "Create your free access below first so your 6 dental photos are encrypted under your personal key.",
@@ -345,6 +368,7 @@ function CaseFirstMatchingFlow() {
 
   async function handleSubmitCaseAndMatch(e?: React.FormEvent) {
     e?.preventDefault();
+    voice.unlock();
     setQuickError(null);
     if (recording) stopVoiceRecording();
 
@@ -574,9 +598,32 @@ function CaseFirstMatchingFlow() {
     return (
       <div className="mx-auto max-w-3xl px-4 py-8 md:py-12 space-y-6">
         <div className="space-y-2 text-center md:text-left">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#DDE6DB] px-3.5 py-1 text-[12.5px] font-semibold text-[#1D3B2F]">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Tailored match · {activeMatch.suitabilityScore}% case fit
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#DDE6DB] px-3.5 py-1 text-[12.5px] font-semibold text-[#1D3B2F]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Tailored match · {activeMatch.suitabilityScore}% case fit
+            </div>
+            {voice.supported && (
+              <button
+                type="button"
+                onClick={() =>
+                  voice.toggle(
+                    `Based on your case, we've matched you with ${activeMatch.clinicName}.`,
+                  )
+                }
+                aria-label={
+                  voice.enabled ? "Mute voice guidance" : "Enable voice guidance"
+                }
+                title={voice.enabled ? "Voice guidance on" : "Voice guidance off"}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#1D3B2F]/18 bg-[#FFFDF8] text-[#1D3B2F] hover:bg-[#F3ECE1] transition cursor-pointer"
+              >
+                {voice.enabled ? (
+                  <Volume2 className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-[#3F594E]" aria-hidden="true" />
+                )}
+              </button>
+            )}
           </div>
           <h1 className="text-[28px] md:text-[36px] font-semibold leading-tight text-[#1D3B2F]">
             Based on your case, we&apos;ve matched{" "}
@@ -770,7 +817,34 @@ function CaseFirstMatchingFlow() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 md:py-12 space-y-7">
       <div className="space-y-3">
-        <StepProgress currentStep={step} totalSteps={4} />
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex-1">
+            <StepProgress currentStep={step} totalSteps={4} />
+          </div>
+          {voice.supported && (
+            <button
+              type="button"
+              onClick={() =>
+                voice.toggle(
+                  step === 4
+                    ? "Voice guidance enabled. You can capture your six dental photos and describe your concern by text or voice note."
+                    : "Voice guidance enabled.",
+                )
+              }
+              aria-label={
+                voice.enabled ? "Mute voice guidance" : "Enable voice guidance"
+              }
+              title={voice.enabled ? "Voice guidance on" : "Voice guidance off"}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#1D3B2F]/18 bg-[#FFFDF8] text-[#1D3B2F] hover:bg-[#F3ECE1] transition cursor-pointer"
+            >
+              {voice.enabled ? (
+                <Volume2 className="h-4 w-4 text-[#C4693F]" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-[#3F594E]" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
         <h1 className="text-[28px] md:text-[36px] font-semibold leading-[1.15] text-[#1D3B2F]">
           {step === 1 && (
             <>
@@ -1268,7 +1342,14 @@ function CaseFirstMatchingFlow() {
               Back
             </Button>
           )}
-          <Button fullWidth size="lg" onClick={() => setStep((s) => s + 1)}>
+          <Button
+            fullWidth
+            size="lg"
+            onClick={() => {
+              voice.unlock();
+              setStep((s) => s + 1);
+            }}
+          >
             Continue
           </Button>
         </div>
