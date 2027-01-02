@@ -83,6 +83,9 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "https://selectyourclinic.com/",
   },
+  verification: {
+    google: "ZwKSyTC_sqT_t-QG7uQmDNWOrso_UHlg_m5aoV863XI",
+  },
   openGraph: {
     title: "SelectYourClinic — Choice, made clear.",
     description:
