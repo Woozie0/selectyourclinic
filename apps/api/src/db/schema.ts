@@ -32,6 +32,12 @@ export const pendingAdminActionStatusEnum = pgEnum(
   ["PENDING", "APPROVED", "REJECTED", "EXPIRED"],
 );
 
+export const adminNotificationTypeEnum = pgEnum("admin_notification_type", [
+  "APPROVAL_REQUESTED",
+  "REQUEST_APPROVED",
+  "REQUEST_REJECTED",
+]);
+
 export const clinicVerificationStatusEnum = pgEnum(
   "clinic_verification_status",
   ["PENDING", "VERIFIED", "SUSPENDED"],
@@ -1043,6 +1049,34 @@ export const pendingAdminActions = pgTable(
     index("pending_admin_actions_status_idx").on(table.status, table.createdAt),
     index("pending_admin_actions_requester_idx").on(
       table.requestedByAdminId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const adminNotifications = pgTable(
+  "admin_notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    recipientUserId: uuid("recipient_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: adminNotificationTypeEnum("type").notNull(),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    relatedApprovalId: uuid("related_approval_id").references(
+      () => pendingAdminActions.id,
+      { onDelete: "set null" },
+    ),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("admin_notifications_recipient_idx").on(
+      table.recipientUserId,
+      table.readAt,
       table.createdAt,
     ),
   ],

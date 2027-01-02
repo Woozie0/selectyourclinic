@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../config/env.js";
 import { withDbContext } from "../../db/client.js";
 import {
+  adminNotifications,
   clinicMembers,
   medicalFiles,
   patientConsents,
@@ -27,7 +28,10 @@ import {
 import type { createAuthGuards } from "../../security/http-guards.js";
 import { writeAuditLog, writeSystemAuditLog } from "../audit/audit.service.js";
 import { NULLIFIED_TELEMETRY_FIELDS } from "../../services/clientMetadata.js";
-import { executeApprovedAdminAction } from "./maker-checker.service.js";
+import {
+  executeApprovedAdminAction,
+  formatAdminActionSummary,
+} from "./maker-checker.service.js";
 
 const ApprovalItemSchema = z.object({
   id: z.string().uuid(),
@@ -220,6 +224,14 @@ export function createSuperAdminApprovalsRoutes(
               },
             });
 
+            await tx.insert(adminNotifications).values({
+              recipientUserId: locked.requestedByAdminId,
+              type: "REQUEST_APPROVED",
+              title: "Request approved",
+              message: `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was approved.`,
+              relatedApprovalId: locked.id,
+            });
+
             return {
               actionType: locked.actionType,
               result: exec.result,
@@ -307,6 +319,17 @@ export function createSuperAdminApprovalsRoutes(
                 actionType: locked.actionType,
                 reason: body.reason ?? null,
               },
+            });
+
+            const cleanReason = body.reason?.trim();
+            await tx.insert(adminNotifications).values({
+              recipientUserId: locked.requestedByAdminId,
+              type: "REQUEST_REJECTED",
+              title: "Request rejected",
+              message: cleanReason
+                ? `Your request was rejected: ${cleanReason}`
+                : `Your request to ${formatAdminActionSummary(locked.actionType).toLowerCase()} was rejected.`,
+              relatedApprovalId: locked.id,
             });
           },
         );

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../config/env.js";
 import { withDbContext } from "../../db/client.js";
 import {
+  adminNotifications,
   auditLogs,
   b2bPlans,
   clinicKnowledgeEntries,
@@ -17,6 +18,7 @@ import {
   matches,
   patientGuides,
   patientProfiles,
+  pendingAdminActions,
   userSessions,
   users,
   userTotpSecrets,
@@ -30,6 +32,7 @@ import {
   assertNotSuperAdminPromotion,
   assertNotSuperAdminTarget,
   classifyAdminMutation,
+  formatAdminActionSummary,
   queueAdminActionForApproval,
 } from "./maker-checker.service.js";
 import { ForbiddenError } from "../../security/errors.js";
@@ -1630,6 +1633,231 @@ export function createAdminRoutes(
           nodeEnv: env?.NODE_ENV ?? process.env.NODE_ENV ?? "unknown",
           timestamp: new Date().toISOString(),
         };
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/admin/my-requests — Strictly scoped to the caller's own requests
+    // -------------------------------------------------------------------------
+    app.get(
+      "/my-requests",
+      {
+        preHandler: adminRead,
+        schema: {
+          tags: ["Admin"],
+          summary: "List the logged-in admin's own queued approval requests and statuses",
+          response: {
+            200: z.object({
+              items: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  actionType: z.string(),
+                  actionSummary: z.string(),
+                  targetResource: z.string(),
+                  targetId: z.string().nullable(),
+                  method: z.string(),
+                  routePath: z.string(),
+                  payloadJson: z.record(z.unknown()),
+                  status: z.enum(["PENDING", "APPROVED", "REJECTED", "EXPIRED"]),
+                  rejectionReason: z.string().nullable(),
+                  createdAt: z.string(),
+                  reviewedAt: z.string().nullable(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: actor.role },
+          async (tx) => {
+            const rows = await tx
+              .select()
+              .from(pendingAdminActions)
+              .where(eq(pendingAdminActions.requestedByAdminId, actor.userId))
+              .orderBy(desc(pendingAdminActions.createdAt))
+              .limit(100);
+
+            const now = Date.now();
+            return {
+              items: rows.map((r) => ({
+                id: r.id,
+                actionType: r.actionType,
+                actionSummary: formatAdminActionSummary(r.actionType),
+                targetResource: r.targetResource,
+                targetId: r.targetId,
+                method: r.method,
+                routePath: r.routePath,
+                payloadJson: r.payloadJson,
+                status:
+                  r.status === "PENDING" && r.expiresAt.getTime() <= now
+                    ? ("EXPIRED" as const)
+                    : r.status,
+                rejectionReason: r.rejectionReason,
+                createdAt: r.createdAt.toISOString(),
+                reviewedAt: r.reviewedAt?.toISOString() ?? null,
+              })),
+            };
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // GET /api/v1/admin/notifications — Strictly scoped to recipient_user_id = caller
+    // -------------------------------------------------------------------------
+    app.get(
+      "/notifications",
+      {
+        preHandler: adminRead,
+        schema: {
+          tags: ["Admin"],
+          summary: "List latest 30 admin notifications and unread count for the current admin",
+          response: {
+            200: z.object({
+              unreadCount: z.number().int(),
+              pendingApprovalsCount: z.number().int().nullable(),
+              items: z.array(
+                z.object({
+                  id: z.string().uuid(),
+                  type: z.enum([
+                    "APPROVAL_REQUESTED",
+                    "REQUEST_APPROVED",
+                    "REQUEST_REJECTED",
+                  ]),
+                  title: z.string(),
+                  message: z.string(),
+                  relatedApprovalId: z.string().uuid().nullable(),
+                  readAt: z.string().nullable(),
+                  createdAt: z.string(),
+                }),
+              ),
+            }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        return withDbContext(
+          { userId: actor.userId, role: actor.role },
+          async (tx) => {
+            const [rows, unreadRow] = await Promise.all([
+              tx
+                .select()
+                .from(adminNotifications)
+                .where(eq(adminNotifications.recipientUserId, actor.userId))
+                .orderBy(desc(adminNotifications.createdAt))
+                .limit(30),
+              tx
+                .select({ cnt: count() })
+                .from(adminNotifications)
+                .where(
+                  and(
+                    eq(adminNotifications.recipientUserId, actor.userId),
+                    isNull(adminNotifications.readAt),
+                  ),
+                ),
+            ]);
+
+            let pendingApprovalsCount: number | null = null;
+            if (actor.role === "SUPER_ADMIN") {
+              const [pendingRow] = await tx
+                .select({ cnt: count() })
+                .from(pendingAdminActions)
+                .where(
+                  and(
+                    eq(pendingAdminActions.status, "PENDING"),
+                    gte(pendingAdminActions.expiresAt, new Date()),
+                  ),
+                );
+              pendingApprovalsCount = Number(pendingRow?.cnt ?? 0);
+            }
+
+            return {
+              unreadCount: Number(unreadRow[0]?.cnt ?? 0),
+              pendingApprovalsCount,
+              items: rows.map((n) => ({
+                id: n.id,
+                type: n.type,
+                title: n.title,
+                message: n.message,
+                relatedApprovalId: n.relatedApprovalId,
+                readAt: n.readAt?.toISOString() ?? null,
+                createdAt: n.createdAt.toISOString(),
+              })),
+            };
+          },
+        );
+      },
+    );
+
+    // POST /api/v1/admin/notifications/:id/read — User-local state (not queued by Maker-Checker)
+    app.post(
+      "/notifications/:id/read",
+      {
+        preHandler: adminRead,
+        schema: {
+          tags: ["Admin"],
+          summary: "Mark a single admin notification as read (strictly own recipient)",
+          params: z.object({ id: z.string().uuid() }),
+          response: {
+            200: z.object({ ok: z.literal(true) }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        await withDbContext(
+          { userId: actor.userId, role: actor.role },
+          async (tx) => {
+            await tx
+              .update(adminNotifications)
+              .set({ readAt: new Date() })
+              .where(
+                and(
+                  eq(adminNotifications.id, request.params.id),
+                  eq(adminNotifications.recipientUserId, actor.userId),
+                  isNull(adminNotifications.readAt),
+                ),
+              );
+          },
+        );
+        return { ok: true as const };
+      },
+    );
+
+    // POST /api/v1/admin/notifications/read-all — User-local state (not queued by Maker-Checker)
+    app.post(
+      "/notifications/read-all",
+      {
+        preHandler: adminRead,
+        schema: {
+          tags: ["Admin"],
+          summary: "Mark all unread admin notifications as read (strictly own recipient)",
+          response: {
+            200: z.object({ ok: z.literal(true) }),
+          },
+        },
+      },
+      async (request) => {
+        const actor = request.actor!;
+        await withDbContext(
+          { userId: actor.userId, role: actor.role },
+          async (tx) => {
+            await tx
+              .update(adminNotifications)
+              .set({ readAt: new Date() })
+              .where(
+                and(
+                  eq(adminNotifications.recipientUserId, actor.userId),
+                  isNull(adminNotifications.readAt),
+                ),
+              );
+          },
+        );
+        return { ok: true as const };
       },
     );
   };

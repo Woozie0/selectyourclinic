@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { withDbContext, type AppDatabase } from "../../db/client.js";
 import {
+  adminNotifications,
   clinicKnowledgeEntries,
   clinicMembers,
   clinics,
@@ -32,6 +33,24 @@ export interface AdminMutationMeta {
   targetResource: string;
   targetId: string | null;
   targetUserId?: string | null;
+}
+
+export const ADMIN_ACTION_LABELS: Record<string, string> = {
+  ADMIN_USER_STATUS_UPDATED: "update user account status",
+  ADMIN_USER_ROLE_UPDATED: "change a user role or clinic assignment",
+  ADMIN_SESSIONS_REVOKED: "revoke active user sessions",
+  ADMIN_CLINIC_CREATED: "create a partner clinic",
+  ADMIN_CLINIC_UPDATED: "update partner clinic details",
+  CLINIC_VERIFICATION_UPDATED: "change clinic verification status",
+  ADMIN_CREDITS_ADJUSTED: "adjust clinic credits",
+  ADMIN_GUIDE_UPDATED: "update a patient guide profile",
+  CLINIC_KNOWLEDGE_CREATED: "add a clinic knowledge entry",
+  CLINIC_KNOWLEDGE_DELETED: "remove a clinic knowledge entry",
+};
+
+export function formatAdminActionSummary(actionType: string): string {
+  const phrase = ADMIN_ACTION_LABELS[actionType] ?? "make an administrative change";
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
 
 export function sha256Payload(payload: unknown): string {
@@ -271,6 +290,35 @@ export async function queueAdminActionForApproval(
           payloadHash,
         },
       });
+
+      // Notify the single SUPER_ADMIN of the new pending approval request
+      const [superAdmin] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.role, "SUPER_ADMIN"))
+        .limit(1);
+
+      if (superAdmin) {
+        const [requester] = await tx
+          .select({ emailNormalized: users.emailNormalized })
+          .from(users)
+          .where(eq(users.id, actor.userId))
+          .limit(1);
+
+        const requesterLabel = requester?.emailNormalized
+          ? requester.emailNormalized.split("@")[0] || requester.emailNormalized
+          : "An admin";
+        const actionPhrase =
+          ADMIN_ACTION_LABELS[input.actionType] ?? "make an administrative change";
+
+        await tx.insert(adminNotifications).values({
+          recipientUserId: superAdmin.id,
+          type: "APPROVAL_REQUESTED",
+          title: "Approval requested",
+          message: `${requesterLabel} requested to ${actionPhrase}`,
+          relatedApprovalId: row!.id,
+        });
+      }
 
       return row!;
     },

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { RequireRoleAuth } from "@/components/RequireRoleAuth";
+import { AdminNotificationBell } from "@/components/AdminNotificationBell";
 import { Badge, Button, Card, Skeleton, useToast } from "@/design-system";
 import { ApiError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -124,8 +125,19 @@ function AdminConsole() {
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const [section, setSection] = useState<AdminSection>("users");
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
   const [queuedApprovalBanner, setQueuedApprovalBanner] = useState<string | null>(
     null,
+  );
+
+  const handleNotificationCountsChange = useCallback(
+    (counts: { unreadCount: number; pendingApprovalsCount: number | null }) => {
+      setUnreadNotificationsCount(counts.unreadCount);
+      if (counts.pendingApprovalsCount !== null) {
+        setPendingApprovalsCount(counts.pendingApprovalsCount);
+      }
+    },
+    [],
   );
 
   // Overview KPIs
@@ -359,7 +371,7 @@ function AdminConsole() {
         </nav>
 
         <div className="px-4 py-4 border-t border-[#F3ECE1]/10 space-y-2">
-          {isSuperAdmin && (
+          {isSuperAdmin ? (
             <Link
               href="/admin/approvals"
               className="flex items-center justify-between w-full rounded-xl bg-[#F3ECE1]/12 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/20 transition-colors"
@@ -368,6 +380,18 @@ function AdminConsole() {
               {pendingApprovalsCount > 0 && (
                 <span className="rounded-md bg-[#C4693F] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFFDF8]">
                   {pendingApprovalsCount}
+                </span>
+              )}
+            </Link>
+          ) : (
+            <Link
+              href="/admin/my-requests"
+              className="flex items-center justify-between w-full rounded-xl bg-[#F3ECE1]/12 px-3 py-2 text-[13px] font-semibold text-[#F3ECE1] hover:bg-[#F3ECE1]/20 transition-colors"
+            >
+              <span>My Requests</span>
+              {unreadNotificationsCount > 0 && (
+                <span className="rounded-md bg-[#C4693F] px-1.5 py-0.5 text-[11px] font-semibold text-[#FFFDF8]">
+                  {unreadNotificationsCount}
                 </span>
               )}
             </Link>
@@ -404,12 +428,19 @@ function AdminConsole() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            {isSuperAdmin && (
+            {isSuperAdmin ? (
               <Link
                 href="/admin/approvals"
                 className="rounded-lg bg-[#F3ECE1]/15 px-2.5 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
               >
                 Approvals{pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ""}
+              </Link>
+            ) : (
+              <Link
+                href="/admin/my-requests"
+                className="rounded-lg bg-[#F3ECE1]/15 px-2.5 py-1.5 text-[12px] font-semibold text-[#F3ECE1]"
+              >
+                My Requests{unreadNotificationsCount > 0 ? ` (${unreadNotificationsCount})` : ""}
               </Link>
             )}
             <Link
@@ -515,6 +546,10 @@ function AdminConsole() {
             </AnimatePresence>
 
             <div className="flex items-center gap-2.5 self-start sm:self-end">
+              <AdminNotificationBell
+                isSuperAdmin={isSuperAdmin}
+                onCountsChange={handleNotificationCountsChange}
+              />
               <Button
                 variant="secondary"
                 size="md"
